@@ -1,0 +1,254 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model SuperAdmin {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Admin {
+  id                      String    @id @default(cuid())
+  name                    String
+  email                   String    @unique
+  password                String
+  verified                Boolean   @default(false)
+  verificationToken       String?
+  verificationTokenExpiry DateTime?
+  isOwner                 Boolean   @default(false)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  businessId              String
+  business                Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model Business {
+  id            String                 @id @default(cuid())
+  name          String
+  email         String?
+  description   String?
+  socialLinks   SocialLink[]
+  logo          String?
+  approved      Boolean                @default(false)
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  admins        Admin[]
+  services      Service[]
+  branches      Branch[]
+  categories    Category[]
+  rating        Float?                 @default(0)
+  reviews       Review[]
+  changeRequest BusinessChangeRequest?
+}
+
+model Branch {
+  id         String              @id @default(cuid())
+  name       String
+  address    String?
+  mobile     String?             @unique
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  businessId String
+  business   Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  services   Service[]
+  resources  Resource[]
+  gallery    String[]
+  schedules  Schedule[]
+  breaks     Break[]
+  exceptions ScheduleException[]
+  bookings   Booking[]
+}
+
+model BusinessChangeRequest {
+  id          String   @id @default(cuid())
+  businessId  String   @unique
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String?
+  email       String?
+  description String?
+  socialLinks Json[]
+  logo        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model SocialLink {
+  id         String   @id @default(cuid())
+  platform   String
+  url        String
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model Category {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  services  Service[]
+  business  Business[]
+}
+
+enum ResourceType {
+  STAFF
+  ASSET
+}
+
+model Resource {
+  id            String              @id @default(cuid())
+  name          String
+  type          ResourceType
+  maxConcurrent Int                 @default(1)
+  slotInterval  Int                 @default(30)
+  slotDuration  Int?
+  mobile        String?             @unique
+  email         String?
+  profilePhoto  String?
+  description   String?
+  image         String?
+  branchId      String
+  branch        Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  services      Service[]
+  schedules     Schedule[]
+  breaks        Break[]
+  exceptions    ScheduleException[]
+  bookings      Booking[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+}
+
+model Service {
+  id            String     @id @default(cuid())
+  name          String
+  description   String?
+  location      String
+  price         Float
+  duration      Int        // in minutes
+  maxConcurrent Int?
+  businessId    String
+  business      Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookings      Booking[]
+  categories    Category[]
+  branches      Branch[]
+  resources     Resource[]
+  gallery       String[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+model Schedule {
+  id         String    @id @default(cuid())
+  dayOfWeek  Int 
+  startTime  String   
+  endTime    String   
+  resourceId String?
+  resource   Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  branchId   String?
+  branch     Branch?   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+model Break {
+  id         String    @id @default(cuid())
+  name       String?
+  dayOfWeek  Int       
+  startTime  String   
+  endTime    String   
+  resourceId String?
+  resource   Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  branchId   String?
+  branch     Branch?   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+model ScheduleException {
+  id         String    @id @default(cuid())
+  date       DateTime
+  startTime  String?
+  endTime    String?
+  reason     String?
+  isAvailable Boolean  @default(false)
+  resourceId String?
+  resource   Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  branchId   String?
+  branch     Branch?   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+model Booking {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceId  String
+  service    Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  branchId   String
+  branch     Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  resourceId String?
+  resource   Resource?     @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  startTime  DateTime
+  endTime    DateTime
+  status     BookingStatus @default(PENDING)
+  notes      String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+}
+
+model User {
+  id                      String    @id @default(cuid())
+  firstName               String
+  lastName                String
+  mobile                  String?
+  email                   String    @unique
+  password                String
+  verified                Boolean   @default(false)
+  profileComplete         Boolean   @default(false)
+  verificationToken       String?
+  verificationTokenExpiry DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  bookings                Booking[]
+  reviews                 Review[]
+  profilePhoto            String?
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model AssetFile {
+  id            String   @id @default(cuid())
+  fileName      String
+  fileExtension String
+  mimeType      String
+  size          BigInt
+  ownerId       String?
+  ownerType     String   @default("USER")
+  updatedAt     DateTime @updatedAt()
+  createdAt     DateTime @default(now())
+}
