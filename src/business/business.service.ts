@@ -70,6 +70,7 @@ export class BusinessService {
         email: request.email ?? undefined,
         description: request.description ?? undefined,
         logo: request.logo ?? undefined,
+        coverImage: request.coverImage ?? undefined,
         socialLinks: {
           deleteMany: {},
           create:
@@ -164,12 +165,24 @@ export class BusinessService {
         },
       ];
     }
-    return this.prisma.business.findMany({
+    const businesses = await this.prisma.business.findMany({
       skip: (page - 1) * pageSize,
       take: pageSize,
       where: whereQuery,
       include: { socialLinks: true },
     });
+
+    return Promise.all(
+      businesses.map(async (business) => {
+        const logoUrl = business.logo
+          ? await this.mediaLib.getAssetFile(business.logo)
+          : null;
+        const coverImageUrl = business.coverImage
+          ? await this.mediaLib.getAssetFile(business.coverImage)
+          : null;
+        return { ...business, logoUrl, coverImageUrl };
+      }),
+    );
   }
 
   async update(currentUser: any, dto: UpdateBusinessRequestDto) {
@@ -221,13 +234,33 @@ export class BusinessService {
           include: { resources: { include: { services: true } }, services: true },
         },
         socialLinks: true,
-        reviews: true,
+        reviews: { include: { user: true } },
       },
     });
-    if (business.logo) {
-      const logoUrl = await this.mediaLib.getAssetFile(business.logo);
-      return { ...business, logoUrl };
-    }
-    return business;
+    if (!business) return null;
+
+    const logoUrl = business.logo
+      ? await this.mediaLib.getAssetFile(business.logo)
+      : null;
+    const coverImageUrl = business.coverImage
+      ? await this.mediaLib.getAssetFile(business.coverImage)
+      : null;
+
+    // Resolve branch gallery URLs
+    const branchesWithUrls = await Promise.all(
+      business.branches.map(async (branch) => {
+        const galleryUrls = await Promise.all(
+          branch.gallery.map((id) => this.mediaLib.getAssetFile(id)),
+        );
+        return { ...branch, galleryUrls };
+      }),
+    );
+
+    return {
+      ...business,
+      logoUrl,
+      coverImageUrl,
+      branches: branchesWithUrls,
+    };
   }
 }

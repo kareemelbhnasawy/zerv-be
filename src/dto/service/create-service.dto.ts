@@ -32,6 +32,15 @@ export class CreateServiceDto {
   duration: number;
 
   @ApiProperty({
+    example: '#3498DB',
+    description: 'Hex color for calendar events',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  color?: string;
+
+  @ApiProperty({
     example: ['cat-uuid-1', 'cat-uuid-2'],
     description: 'Optional list of category IDs to link',
     required: false,

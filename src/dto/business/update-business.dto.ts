@@ -51,10 +51,28 @@ export class UpdateBusinessRequestDto {
 
   @ApiProperty({
     example: 'asset-uuid',
-    description: 'Asset file uuid',
+    description: 'Asset file uuid for logo',
     required: false,
   })
   @IsOptional()
   @IsString()
   logo?: string;
+
+  @ApiProperty({
+    example: 'asset-uuid',
+    description: 'Asset file uuid for cover/banner image',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  coverImage?: string;
+
+  @ApiProperty({
+    example: 'Africa/Cairo',
+    description: 'IANA timezone string',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  timezone?: string;
 }

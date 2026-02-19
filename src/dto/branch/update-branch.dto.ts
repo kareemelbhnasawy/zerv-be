@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsArray } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsNumber } from 'class-validator';
 
 export class UpdateBranchDto {
   @ApiProperty({ example: 'branch-uuid', description: 'Branch uuid' })
@@ -25,6 +25,24 @@ export class UpdateBranchDto {
   @IsOptional()
   @IsString()
   mobile?: string;
+
+  @ApiProperty({
+    example: 30.0626,
+    description: 'Latitude coordinate',
+    required: false,
+  })
+  @IsOptional()
+  @IsNumber()
+  latitude?: number;
+
+  @ApiProperty({
+    example: 31.2497,
+    description: 'Longitude coordinate',
+    required: false,
+  })
+  @IsOptional()
+  @IsNumber()
+  longitude?: number;
 
   @ApiProperty({
     example: ['service-uuid-1', 'service-uuid-2'],

@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { AdminReviewsService } from './admin-reviews.service';
 import { ReplyReviewDto } from './dto/reply-review.dto';
+import { FlagReviewDto } from './dto/flag-review.dto';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from 'src/auth/helper/roles.guard';
@@ -36,7 +37,7 @@ export class AdminReviewsController {
 
   @Post(':id/flag')
   @ApiOperation({ summary: 'Flag a review' })
-  flag(@Param('id') id: string) {
-    return this.reviewsService.flag(id);
+  flag(@Param('id') id: string, @Body() dto: FlagReviewDto) {
+    return this.reviewsService.flag(id, dto.reason);
   }
 }

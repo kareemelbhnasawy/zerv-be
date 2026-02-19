@@ -33,6 +33,25 @@ export class CommissionsService {
     });
   }
 
+  async update(id: string, data: Partial<CreateCommissionDto>) {
+    const commission = await this.prisma.commission.findUnique({
+      where: { id },
+    });
+    if (!commission) throw new NotFoundException('Commission not found');
+
+    return this.prisma.commission.update({
+      where: { id },
+      data: {
+        ...(data.staffId && { staffId: data.staffId }),
+        ...(data.type && { type: data.type }),
+        ...(data.value !== undefined && { value: data.value }),
+        ...(data.scope && { scope: data.scope }),
+        ...(data.scopeId !== undefined && { scopeId: data.scopeId }),
+      },
+      include: { staff: true },
+    });
+  }
+
   async remove(id: string) {
     const commission = await this.prisma.commission.findUnique({
       where: { id },

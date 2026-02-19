@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   Param,
   Patch,
   Post,
@@ -23,6 +24,11 @@ import { UpdateMediaAssetDto } from 'src/dto/media-lib/update-asset.dto';
 @Controller('media-lib')
 export class MediaLibController {
   constructor(private readonly mediaLibService: MediaLibService) {}
+
+  @Get()
+  async findAll(@Req() req) {
+    return this.mediaLibService.getMediaFiles(req.user);
+  }
 
   @Post()
   async create(@Body() dto: CreateMediaAssetDto, @Req() req) {

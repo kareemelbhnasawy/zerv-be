@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 @Injectable()
@@ -9,6 +9,10 @@ export class AdminSettingsService {
     const admin = await this.prisma.admin.findUnique({
       where: { id: currentUser.id },
     });
+
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
 
     const settings = await this.prisma.businessSettings.findUnique({
       where: { businessId: admin.businessId },
@@ -23,6 +27,8 @@ export class AdminSettingsService {
         notificationSettings: {},
         schedulingSettings: {},
         customerSettings: {},
+        calendarSettings: {},
+        brandingSettings: {},
       }
     );
   }
@@ -31,6 +37,10 @@ export class AdminSettingsService {
     const admin = await this.prisma.admin.findUnique({
       where: { id: currentUser.id },
     });
+
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
 
     return this.prisma.businessSettings.upsert({
       where: { businessId: admin.businessId },

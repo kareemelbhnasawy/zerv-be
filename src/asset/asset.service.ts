@@ -31,6 +31,7 @@ export class AssetService {
         description: dto.description,
         branchId: dto.branchId,
         image: dto.image,
+        color: dto.color,
         slotInterval: dto.slotInterval ?? 30,
         slotDuration: dto.slotDuration,
         services: dto.serviceIds

@@ -8,7 +8,15 @@ export class CategoryService {
   constructor(private prisma: PrismaService) {}
 
   create(dto: CreateCategoryDto) {
-    return this.prisma.category.create({ data: dto });
+    const slug =
+      dto.slug ||
+      dto.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+    return this.prisma.category.create({
+      data: { ...dto, slug },
+    });
   }
 
   findAll() {

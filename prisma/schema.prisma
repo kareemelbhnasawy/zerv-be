@@ -38,8 +38,10 @@ model Business {
   description   String?
   socialLinks   SocialLink[]
   logo          String?
+  coverImage    String?
   location      Json?
   openingHours  Json?
+  timezone      String?                @default("Africa/Cairo")
   approved      Boolean                @default(false)
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
@@ -58,6 +60,8 @@ model Branch {
   name       String
   address    String?
   mobile     String?             @unique
+  latitude   Float?
+  longitude  Float?
   createdAt  DateTime            @default(now())
   updatedAt  DateTime            @updatedAt
   businessId String
@@ -80,6 +84,7 @@ model BusinessChangeRequest {
   description String?
   socialLinks Json[]
   logo        String?
+  coverImage  String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
@@ -95,6 +100,8 @@ model SocialLink {
 model Category {
   id        String     @id @default(cuid())
   name      String     @unique
+  icon      String?
+  slug      String?    @unique
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   services  Service[]
@@ -110,6 +117,7 @@ model Resource {
   id            String              @id @default(cuid())
   name          String
   type          ResourceType
+  title         String?
   maxConcurrent Int                 @default(1)
   slotInterval  Int                 @default(30)
   slotDuration  Int?
@@ -119,6 +127,7 @@ model Resource {
   description   String?
   image         String?
   color         String?
+  isActive      Boolean             @default(true)
   branchId      String
   branch        Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
   services      Service[]
@@ -252,7 +261,9 @@ model Review {
   comment    String?
   reply      String?
   flagged    Boolean  @default(false)
+  flagReason String?
   createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt @default(now())
   userId     String
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   businessId String
@@ -326,6 +337,8 @@ model BusinessSettings {
   notificationSettings  Json?
   schedulingSettings    Json?
   customerSettings      Json?
+  calendarSettings      Json?
+  brandingSettings      Json?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 }

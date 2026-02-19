@@ -71,7 +71,7 @@ These features are connected to the live API, use correct data models, and are f
 - **Availability Check**: `BookingModalV2Fixed` calls `BookingService.getAvailability()` with `{ serviceId, branchId, date, resourceId }`.
 - **Create Booking**: `BookingModalV2Fixed` calls `BookingService.createBooking()` with `{ serviceId, branchId, resourceId, startTime, notes }`.
 - **Fallback**: Falls back to mock-generated 30-minute time slots if API returns empty or errors.
-- **Status**: Real API wired and functional. See gap analysis for remaining issues (branchId passing, guest booking, multi-service).
+- **Status**: Real API wired and functional. Guest booking flow implemented.
 
 ### 12. Customer Appointments / Bookings History
 
@@ -80,17 +80,18 @@ These features are connected to the live API, use correct data models, and are f
 - **Split**: Bookings auto-split into upcoming/past based on date + status.
 - **Fallback**: Loading spinner + error state with retry.
 - **Favourites tab**: Still uses mock data (no API endpoint).
+- **Reviews**: Customer can now leave reviews for past bookings (`POST /reviews`).
 
 ### 13. Dashboard Bookings Page (Admin)
 
 - **Listing**: Fetches from `BookingService.getBusinessBookings()` with mock fallback.
-- **Features**: Handles both API (`Booking`) and mock data row shapes, loading spinner, retry button.
-- **Status**: Wired and functional.
+- **Features**: Pagination, Date Range Filter, Status Filter, Staff Filter all implemented.
+- **Status**: Fully Wired and functional.
 
 ### 14. Reviews Management (Admin)
 
 - **Listing**: Fetches from `ReviewsService.getReviews()` with compact mock fallback.
-- **Reply/Flag**: Actions wired to `ReviewsService.replyToReview()` and `ReviewsService.flagReview()`.
+- **Reply/Flag**: UI Actions (Modals) fully implemented and wired to API.
 - **Stats**: Filtering by rating (positive/neutral/negative) working.
 - **Status**: Wired and functional.
 
@@ -152,6 +153,7 @@ These features are either using mock data or are completely missing backend supp
 - **Gap:** Full calendar UI exists (`CalendarShell` with FullCalendar) supporting month/week/day/multi-resource views, but all events are from mock data via `useCalendarStore`.
 - **Depends on:** Admin bookings wiring (now done) + scheduling management wiring.
 - **Missing for full integration:**
+
   - Date range query: `GET /admin/bookings` supports `fromDate`/`toDate`.
   - Reschedule endpoint: `PATCH /admin/bookings/{id}/reschedule` implemented.
 

@@ -26,12 +26,15 @@ export class StaffService {
     return this.prisma.resource.create({
       data: {
         name: dto.name,
+        title: dto.title,
         type: 'STAFF',
         maxConcurrent: 1,
         mobile: dto.mobile,
         email: dto.email,
         branchId: dto.branchId,
         profilePhoto: dto.profilePhoto,
+        color: dto.color,
+        description: dto.description,
         slotInterval: dto.slotInterval ?? 30,
         slotDuration: dto.slotDuration,
         services: dto.serviceIds

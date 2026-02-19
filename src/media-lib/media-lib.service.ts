@@ -88,6 +88,27 @@ export class MediaLibService {
     return { assetFileId: assetFile.id, uploadUrl };
   }
 
+  async getMediaFiles(currentUser: any) {
+    const files = await this.prisma.assetFile.findMany({
+      where: { ownerId: currentUser.id },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return Promise.all(
+      files.map(async (file) => {
+        const s3Key = `${file.ownerType}/${file.id}${file.fileExtension}`;
+        const command = new GetObjectCommand({
+          Bucket: process.env.AWS_BUCKET_NAME,
+          Key: s3Key,
+        });
+        const uploadUrl = await getSignedUrl(this.s3, command, {
+          expiresIn: 3600,
+        });
+        return { ...file, size: Number(file.size), uploadUrl };
+      }),
+    );
+  }
+
   async getAssetFile(id: string) {
     if (!id) return null;
     const assetFile = await this.prisma.assetFile.findUnique({ where: { id } });

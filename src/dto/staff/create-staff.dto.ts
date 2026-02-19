@@ -1,10 +1,19 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsArray, IsInt, Min } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsInt, IsBoolean, Min } from 'class-validator';
 
 export class CreateStaffDto {
   @ApiProperty({ example: 'Kareem Gamal', description: 'Staff name' })
   @IsString()
   name: string;
+
+  @ApiProperty({
+    example: 'Senior Therapist',
+    description: 'Job title / role',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  title?: string;
 
   @ApiProperty({
     example: '+201234567890',
@@ -47,6 +56,24 @@ export class CreateStaffDto {
   @IsOptional()
   @IsString()
   profilePhoto?: string;
+
+  @ApiProperty({
+    example: '#4A90D9',
+    description: 'Hex color for calendar display',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  color?: string;
+
+  @ApiProperty({
+    example: 'Experienced massage therapist',
+    description: 'Staff description',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  description?: string;
 
   @ApiProperty({
     example: 30,

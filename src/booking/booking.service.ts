@@ -357,6 +357,84 @@ export class BookingService {
     return s1 < e2 && e1 > s2;
   }
 
+  // Helper to distinguish WHY a slot is unavailable
+  private async checkAvailabilityDetails(
+    serviceId: string,
+    branchId: string,
+    resourceId: string,
+    startTime: Date,
+    endTime: Date,
+  ): Promise<string> {
+    const dateStr = startTime.toISOString().split('T')[0];
+    const dayOfWeek = startTime.getDay();
+    const timeToMinutes = (d: Date) => d.getHours() * 60 + d.getMinutes();
+
+    // 1. Check if resource exists and gets schedule
+    const resource = await this.prisma.resource.findUnique({
+      where: { id: resourceId },
+      include: {
+        schedules: { where: { dayOfWeek } },
+        breaks: { where: { dayOfWeek } },
+        exceptions: {
+          where: {
+            date: {
+              gte: new Date(new Date(dateStr).setHours(0, 0, 0, 0)),
+              lt: new Date(new Date(dateStr).setHours(23, 59, 59, 999)),
+            },
+          },
+        },
+        bookings: {
+          where: {
+            startTime: { lt: endTime },
+            endTime: { gt: startTime },
+            status: { notIn: [BookingStatus.CANCELLED] },
+          },
+        },
+      },
+    });
+
+    if (!resource) return 'Resource not found';
+
+    // 2. Check for Booking Collision
+    if (resource.bookings.length > 0) {
+      if (
+        resource.type === 'ASSET' &&
+        resource.maxConcurrent &&
+        resource.bookings.length < resource.maxConcurrent
+      ) {
+        // Asset has capacity, so not fully booked
+      } else {
+        return 'The requested time slot is already booked';
+      }
+    }
+
+    // 3. Check Schedule Limits
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      include: { schedules: { where: { dayOfWeek } } },
+    });
+
+    const schedules =
+      resource.schedules.length > 0
+        ? resource.schedules
+        : branch?.schedules || [];
+    if (schedules.length === 0) return 'Resource is not working on this day';
+
+    const startMinutes = timeToMinutes(startTime);
+    const endMinutes = timeToMinutes(endTime);
+
+    const withinSchedule = schedules.some((s) => {
+      const schedStart = this.timeToMinutes(s.startTime);
+      const schedEnd = this.timeToMinutes(s.endTime);
+      return startMinutes >= schedStart && endMinutes <= schedEnd;
+    });
+
+    if (!withinSchedule)
+      return 'The requested time slot is outside business hours';
+
+    return 'The requested time slot is not available (break or other constraint)';
+  }
+
   async createBooking(dto: CreateBookingDto, userId: string) {
     const { serviceId, branchId, resourceId, startTime, notes } = dto;
 
@@ -484,10 +562,16 @@ export class BookingService {
         (slot) =>
           new Date(slot.startTime).getTime() === startDateTime.getTime(),
       );
-      if (!isAvailable)
-        throw new BadRequestException(
-          'The requested time slot is not available',
+      if (!isAvailable) {
+        const reason = await this.checkAvailabilityDetails(
+          serviceId,
+          branchId,
+          resourceId,
+          startDateTime,
+          endDateTime,
         );
+        throw new BadRequestException(reason);
+      }
     }
 
     return this.prisma.booking.create({
@@ -710,6 +794,30 @@ export class BookingService {
       where: { id: bookingId },
       data: { status: status as any },
     });
+  }
+
+  // --- Admin Delete Booking ---
+  async deleteBooking(bookingId: string, currentUser: any) {
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
+    });
+
+    const booking = await this.prisma.booking.findFirst({
+      where: {
+        id: bookingId,
+        branch: { businessId: admin.businessId },
+      },
+    });
+
+    if (!booking) {
+      throw new NotFoundException('Booking not found');
+    }
+
+    await this.prisma.booking.delete({
+      where: { id: bookingId },
+    });
+
+    return { message: 'Booking deleted successfully' };
   }
 
   // --- Admin Booking Creation ---

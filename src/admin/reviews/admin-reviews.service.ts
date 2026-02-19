@@ -16,7 +16,7 @@ export class AdminReviewsService {
 
     return this.prisma.review.findMany({
       where: { businessId: admin.businessId },
-      include: { user: true },
+      include: { user: true, service: true },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -31,13 +31,16 @@ export class AdminReviewsService {
     });
   }
 
-  async flag(id: string) {
+  async flag(id: string, reason?: string) {
     const review = await this.prisma.review.findUnique({ where: { id } });
     if (!review) throw new NotFoundException('Review not found');
 
     return this.prisma.review.update({
       where: { id },
-      data: { flagged: true },
+      data: {
+        flagged: true,
+        flagReason: reason || null,
+      },
     });
   }
 }

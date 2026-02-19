@@ -46,6 +46,14 @@ export class UpdateServiceDto {
   duration?: number;
 
   @ApiPropertyOptional({
+    example: '#3498DB',
+    description: 'Hex color for calendar events',
+  })
+  @IsOptional()
+  @IsString()
+  color?: string;
+
+  @ApiPropertyOptional({
     example: ['cat-uuid-1', 'cat-uuid-2'],
     description: 'Updated list of category IDs (overwrites existing)',
   })

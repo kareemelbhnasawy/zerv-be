@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   UseGuards,
@@ -129,5 +130,11 @@ export class AdminBookingsController {
     @Req() req,
   ) {
     return this.bookingService.rescheduleBooking(id, dto, undefined, req.user);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a booking (admin)' })
+  deleteBooking(@Param('id') id: string, @Req() req) {
+    return this.bookingService.deleteBooking(id, req.user);
   }
 }

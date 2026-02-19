@@ -17,4 +17,22 @@ export class UpdateCategoryDto {
   @IsString()
   @MinLength(2)
   name?: string;
+
+  @ApiProperty({
+    example: 'spa',
+    description: 'Icon name for the category',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  icon?: string;
+
+  @ApiProperty({
+    example: 'spa-wellness',
+    description: 'URL-friendly slug',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  slug?: string;
 }

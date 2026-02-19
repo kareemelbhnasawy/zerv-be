@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Delete,
@@ -39,6 +40,12 @@ export class CommissionsController {
   @ApiQuery({ name: 'staffId', required: false })
   findAll(@Query('staffId') staffId?: string) {
     return this.commissionsService.findAll(staffId);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Update a commission rule' })
+  update(@Param('id') id: string, @Body() dto: CreateCommissionDto) {
+    return this.commissionsService.update(id, dto);
   }
 
   @Delete(':id')

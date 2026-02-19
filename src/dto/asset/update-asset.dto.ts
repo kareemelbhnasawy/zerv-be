@@ -62,6 +62,15 @@ export class UpdateAssetDto {
   image?: string;
 
   @ApiProperty({
+    example: '#E74C3C',
+    description: 'Hex color for calendar display',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  color?: string;
+
+  @ApiProperty({
     example: 60,
     description: 'Slot interval in minutes',
     required: false,
