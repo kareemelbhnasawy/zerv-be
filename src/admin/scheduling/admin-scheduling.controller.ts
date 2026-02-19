@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Delete,
+  Patch,
   Param,
   Body,
   Query,
@@ -10,10 +11,16 @@ import {
   Req,
 } from '@nestjs/common';
 import { SchedulingService } from 'src/scheduling/scheduling.service';
-import { ApiBearerAuth, ApiTags, ApiQuery } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiTags,
+  ApiQuery,
+  ApiOperation,
+} from '@nestjs/swagger';
 import { CreateScheduleDto } from 'src/dto/schedule/create-schedule.dto';
 import { CreateBreakDto } from 'src/dto/schedule/create-break.dto';
 import { CreateScheduleExceptionDto } from 'src/dto/schedule/create-exception.dto';
+import { UpdateScheduleDto } from 'src/dto/schedule/update-schedule.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from 'src/auth/helper/roles.decorator';
 import { RolesGuard } from 'src/auth/helper/roles.guard';
@@ -39,6 +46,16 @@ export class AdminSchedulingController {
     @Query('branchId') branchId?: string,
   ) {
     return this.schedulingService.getSchedules(resourceId, branchId);
+  }
+
+  @Patch('schedules/:id')
+  @ApiOperation({ summary: 'Update a schedule entry' })
+  updateSchedule(
+    @Param('id') id: string,
+    @Body() dto: UpdateScheduleDto,
+    @Req() req,
+  ) {
+    return this.schedulingService.updateSchedule(id, dto, req.user);
   }
 
   @Delete('schedules/:id')

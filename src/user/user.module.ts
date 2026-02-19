@@ -3,6 +3,8 @@ import { UserAuthController } from './auth/user-auth.controller';
 import { UserCategoriesController } from './categories/user-categories.controller';
 import { UserServicesController } from './services/user-services.controller';
 import { UserBookingsController } from './bookings/user-bookings.controller';
+import { UserReviewsController } from './reviews/user-reviews.controller';
+import { UserReviewsService } from './reviews/user-reviews.service';
 import { UserService } from 'src/auth/user/user.service';
 import { UserLocalStrategy } from 'src/auth/helper/local.strategy';
 import { AuthHelperModule } from 'src/auth/helper/helper.module';
@@ -20,6 +22,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
     UserCategoriesController,
     UserServicesController,
     UserBookingsController,
+    UserReviewsController,
   ],
   providers: [
     UserService,
@@ -27,6 +30,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
     CategoryService,
     ServiceService,
     BookingService,
+    UserReviewsService,
     PrismaService,
   ],
 })

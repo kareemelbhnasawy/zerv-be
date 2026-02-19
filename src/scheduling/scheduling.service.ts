@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateScheduleDto } from 'src/dto/schedule/create-schedule.dto';
 import { CreateBreakDto } from 'src/dto/schedule/create-break.dto';
 import { CreateScheduleExceptionDto } from 'src/dto/schedule/create-exception.dto';
+import { UpdateScheduleDto } from 'src/dto/schedule/update-schedule.dto';
 
 @Injectable()
 export class SchedulingService {
@@ -56,6 +57,28 @@ export class SchedulingService {
       currentUser,
     );
     return this.prisma.schedule.delete({ where: { id } });
+  }
+
+  async updateSchedule(id: string, dto: UpdateScheduleDto, currentUser: any) {
+    const schedule = await this.prisma.schedule.findUnique({ where: { id } });
+    if (!schedule) {
+      throw new NotFoundException('Schedule not found');
+    }
+    await this.validateOwnership(
+      schedule.resourceId,
+      schedule.branchId,
+      currentUser,
+    );
+
+    const updateData: any = {};
+    if (dto.dayOfWeek !== undefined) updateData.dayOfWeek = dto.dayOfWeek;
+    if (dto.startTime !== undefined) updateData.startTime = dto.startTime;
+    if (dto.endTime !== undefined) updateData.endTime = dto.endTime;
+
+    return this.prisma.schedule.update({
+      where: { id },
+      data: updateData,
+    });
   }
 
   async createBreak(dto: CreateBreakDto, currentUser: any) {

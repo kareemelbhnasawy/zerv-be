@@ -1,14 +1,23 @@
 import {
   Controller,
   Get,
+  Post,
   Patch,
   Param,
   Body,
   UseGuards,
   Req,
+  Query,
 } from '@nestjs/common';
 import { BookingService } from 'src/booking/booking.service';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiTags,
+  ApiQuery,
+  ApiOperation,
+} from '@nestjs/swagger';
+import { RescheduleBookingDto } from 'src/dto/booking/reschedule-booking.dto';
+import { CreateAdminBookingDto } from 'src/dto/booking/create-admin-booking.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from 'src/auth/helper/roles.decorator';
 import { RolesGuard } from 'src/auth/helper/roles.guard';
@@ -18,7 +27,8 @@ import { IsString } from 'class-validator';
 class UpdateBookingStatusDto {
   @ApiProperty({
     example: 'CONFIRMED',
-    description: 'New status (PENDING, CONFIRMED, CANCELLED, COMPLETED, NO_SHOW)',
+    description:
+      'New status (PENDING, CONFIRMED, CANCELLED, COMPLETED, NO_SHOW)',
   })
   @IsString()
   status: string;
@@ -32,9 +42,74 @@ class UpdateBookingStatusDto {
 export class AdminBookingsController {
   constructor(private readonly bookingService: BookingService) {}
 
+  @Post()
+  @ApiOperation({ summary: 'Create a booking as admin (can override rules)' })
+  createBooking(@Body() dto: CreateAdminBookingDto) {
+    return this.bookingService.createAdminBooking(dto);
+  }
+
   @Get()
-  getBusinessBookings(@Req() req) {
-    return this.bookingService.getBusinessBookings(req.user);
+  @ApiOperation({ summary: 'Get business bookings with optional filters' })
+  @ApiQuery({
+    name: 'date',
+    required: false,
+    description: 'Single date YYYY-MM-DD',
+  })
+  @ApiQuery({
+    name: 'fromDate',
+    required: false,
+    description: 'Range start YYYY-MM-DD',
+  })
+  @ApiQuery({
+    name: 'toDate',
+    required: false,
+    description: 'Range end YYYY-MM-DD',
+  })
+  @ApiQuery({ name: 'staffId', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    description: 'Page number (default 1)',
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    required: false,
+    description: 'Items per page (default 50)',
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    description: 'Sort field (default startTime)',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    description: 'asc or desc (default desc)',
+  })
+  getBusinessBookings(
+    @Req() req,
+    @Query('date') date?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('staffId') staffId?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
+  ) {
+    return this.bookingService.getBusinessBookings(req.user, {
+      date,
+      fromDate,
+      toDate,
+      staffId,
+      status,
+      page: page ? parseInt(page) : undefined,
+      pageSize: pageSize ? parseInt(pageSize) : undefined,
+      sortBy,
+      sortOrder,
+    });
   }
 
   @Patch(':id/status')
@@ -44,5 +119,15 @@ export class AdminBookingsController {
     @Req() req,
   ) {
     return this.bookingService.updateBookingStatus(id, dto.status, req.user);
+  }
+
+  @Patch(':id/reschedule')
+  @ApiOperation({ summary: 'Reschedule a booking (admin)' })
+  rescheduleBooking(
+    @Param('id') id: string,
+    @Body() dto: RescheduleBookingDto,
+    @Req() req,
+  ) {
+    return this.bookingService.rescheduleBooking(id, dto, undefined, req.user);
   }
 }

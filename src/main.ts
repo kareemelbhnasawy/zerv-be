@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma/prisma.service';
@@ -26,7 +27,10 @@ async function bootstrap() {
     .build();
   const document = SwaggerModule.createDocument(app, config);
 
+  const port = process.env.PORT || 5000;
   SwaggerModule.setup('api', app, document);
-  await app.listen(process.env.PORT ?? 5000);
+  await app.listen(port);
+  console.log(`Application is running on: http://localhost:${port}`);
+  console.log(`Swagger Docs available at: http://localhost:${port}/api`);
 }
 bootstrap();

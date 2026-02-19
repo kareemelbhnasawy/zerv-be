@@ -38,6 +38,8 @@ model Business {
   description   String?
   socialLinks   SocialLink[]
   logo          String?
+  location      Json?
+  openingHours  Json?
   approved      Boolean                @default(false)
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
@@ -48,6 +50,7 @@ model Business {
   rating        Float?                 @default(0)
   reviews       Review[]
   changeRequest BusinessChangeRequest?
+  settings      BusinessSettings?
 }
 
 model Branch {
@@ -115,6 +118,7 @@ model Resource {
   profilePhoto  String?
   description   String?
   image         String?
+  color         String?
   branchId      String
   branch        Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
   services      Service[]
@@ -122,6 +126,9 @@ model Resource {
   breaks        Break[]
   exceptions    ScheduleException[]
   bookings      Booking[]
+  commissions   Commission[]
+  staffAssignments ResourceAssignment[] @relation("StaffAssignments")
+  assetAssignments ResourceAssignment[] @relation("AssetAssignments")
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 }
@@ -132,6 +139,7 @@ model Service {
   description   String?
   location      String
   price         Float
+  color         String?
   duration      Int        // in minutes
   maxConcurrent Int?
   businessId    String
@@ -140,6 +148,7 @@ model Service {
   categories    Category[]
   branches      Branch[]
   resources     Resource[]
+  reviews       Review[]
   gallery       String[]
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
@@ -195,21 +204,28 @@ enum BookingStatus {
 }
 
 model Booking {
-  id         String        @id @default(cuid())
-  userId     String
-  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  serviceId  String
-  service    Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  branchId   String
-  branch     Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  resourceId String?
-  resource   Resource?     @relation(fields: [resourceId], references: [id], onDelete: SetNull)
-  startTime  DateTime
-  endTime    DateTime
-  status     BookingStatus @default(PENDING)
-  notes      String?
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  id             String        @id @default(cuid())
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceId      String
+  service        Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  resourceId     String?
+  resource       Resource?     @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  startTime      DateTime
+  endTime        DateTime
+  status         BookingStatus @default(PENDING)
+  paymentStatus  String?
+  paymentMethod  String?
+  partySize      Int           @default(1)
+  notes          String?
+  customerName   String?
+  customerEmail  String?
+  customerPhone  String?
+  bookedBy       String        @default("client")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 }
 
 model User {
@@ -234,11 +250,15 @@ model Review {
   id         String   @id @default(cuid())
   rating     Int
   comment    String?
+  reply      String?
+  flagged    Boolean  @default(false)
   createdAt  DateTime @default(now())
   userId     String
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   businessId String
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  serviceId  String?
+  service    Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
 }
 
 model AssetFile {
@@ -251,4 +271,61 @@ model AssetFile {
   ownerType     String   @default("USER")
   updatedAt     DateTime @updatedAt()
   createdAt     DateTime @default(now())
+}
+
+model Commission {
+  id            String   @id @default(cuid())
+  staffId       String
+  staff         Resource @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  type          String   // 'PERCENTAGE' or 'FIXED'
+  value         Float
+  scope         String   // 'SERVICE', 'PRODUCT' etc
+  scopeId       String?  // ID of specific service/product if applicable
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model ResourceAssignment {
+  id            String   @id @default(cuid())
+  
+  // The 'Staff' member being assigned
+  staffId       String
+  staff         Resource @relation("StaffAssignments", fields: [staffId], references: [id], onDelete: Cascade)
+  
+  // The 'Asset/Room' they are assigned to
+  assetId       String
+  asset         Resource @relation("AssetAssignments", fields: [assetId], references: [id], onDelete: Cascade)
+
+  dayOfWeek     Int      // 0-6 (Sunday-Saturday)
+  startTime     String   // "09:00"
+  endTime       String   // "17:00"
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  type      String   // 'BOOKING', 'SYSTEM', 'REMINDER'
+  read      Boolean  @default(false)
+  userId    String?  // If intended for a specific user
+  adminId   String?  // If intended for a specific admin/business
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model BusinessSettings {
+  id                    String   @id @default(cuid())
+  businessId            String   @unique
+  business              Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookingPolicies       Json?
+  paymentSettings       Json?
+  notificationSettings  Json?
+  schedulingSettings    Json?
+  customerSettings      Json?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 }

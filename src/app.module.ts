@@ -7,6 +7,10 @@ import { MailModule } from './mail/mail.module';
 import { SuperadminModule } from './superadmin/superadmin.module';
 import { AdminModule } from './admin/admin.module';
 import { UserModule } from './user/user.module';
+import { CommissionsModule } from './commissions/commissions.module';
+import { AdminReviewsModule } from './admin/reviews/admin-reviews.module';
+import { ResourceAssignmentModule } from './scheduling/assignments/resource-assignment.module';
+import { NotificationModule } from './notification/notification.module';
 
 @Module({
   imports: [
@@ -18,6 +22,10 @@ import { UserModule } from './user/user.module';
     SuperadminModule,
     AdminModule,
     UserModule,
+    CommissionsModule,
+    AdminReviewsModule,
+    ResourceAssignmentModule,
+    NotificationModule,
   ],
 })
 export class AppModule {}

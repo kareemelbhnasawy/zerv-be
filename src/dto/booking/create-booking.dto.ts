@@ -12,7 +12,8 @@ export class CreateBookingDto {
 
   @ApiProperty({
     example: 'resource-uuid',
-    description: 'Resource ID (staff or asset) - optional, will auto-assign if not provided',
+    description:
+      'Resource ID (staff or asset) - optional, will auto-assign if not provided',
     required: false,
   })
   @IsOptional()
@@ -33,4 +34,19 @@ export class CreateBookingDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiProperty({ example: 'John Doe', required: false })
+  @IsOptional()
+  @IsString()
+  customerName?: string;
+
+  @ApiProperty({ example: 'john@example.com', required: false })
+  @IsOptional()
+  @IsString()
+  customerEmail?: string;
+
+  @ApiProperty({ example: '+201234567890', required: false })
+  @IsOptional()
+  @IsString()
+  customerPhone?: string;
 }

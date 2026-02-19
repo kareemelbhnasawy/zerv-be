@@ -36,6 +36,9 @@ export class AdminLocalStrategy extends PassportStrategy(
   async validate(email: string, password: string) {
     const user = await this.adminService.validateCredentials(email, password);
     if (!user) throw new UnauthorizedException('Invalid email or password');
+    console.log(
+      `AdminLocalStrategy: User ${email} verified status: ${user.verified}`,
+    );
     if (!user.verified) throw new UnauthorizedException('Unverified account');
     return user;
   }

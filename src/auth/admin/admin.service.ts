@@ -82,6 +82,7 @@ export class AdminService {
     ) {
       throw new BadRequestException('Invalid or expired verification code');
     }
+    console.log(`Verifying account for ${email} with code ${code}`);
     return this.prisma.admin.update({
       where: { email },
       data: {
