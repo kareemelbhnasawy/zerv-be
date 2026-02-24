@@ -1,10 +1,26 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsArray, IsInt, IsBoolean, Min } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsInt, IsBoolean, Min, IsEnum } from 'class-validator';
+
+export enum BookingMode {
+  STATIC = 'STATIC',   // Pre-defined sessions (e.g., "Doctor slot 2pm-4pm")
+  DYNAMIC = 'DYNAMIC', // Flexible booking within working hours (default)
+}
 
 export class CreateStaffDto {
   @ApiProperty({ example: 'Kareem Gamal', description: 'Staff name' })
   @IsString()
   name: string;
+
+  @ApiProperty({
+    example: 'DYNAMIC',
+    description: 'Booking mode: STATIC (pre-defined sessions) or DYNAMIC (flexible booking)',
+    required: false,
+    enum: BookingMode,
+    default: 'DYNAMIC',
+  })
+  @IsOptional()
+  @IsEnum(BookingMode)
+  bookingMode?: BookingMode;
 
   @ApiProperty({
     example: 'Senior Therapist',

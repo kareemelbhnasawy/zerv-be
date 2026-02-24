@@ -19,6 +19,7 @@ import {
 } from '@nestjs/swagger';
 import { RescheduleBookingDto } from 'src/dto/booking/reschedule-booking.dto';
 import { CreateAdminBookingDto } from 'src/dto/booking/create-admin-booking.dto';
+import { UpdateBookingDto } from 'src/dto/booking/update-booking.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from 'src/auth/helper/roles.decorator';
 import { RolesGuard } from 'src/auth/helper/roles.guard';
@@ -29,7 +30,7 @@ class UpdateBookingStatusDto {
   @ApiProperty({
     example: 'CONFIRMED',
     description:
-      'New status (PENDING, CONFIRMED, CANCELLED, COMPLETED, NO_SHOW)',
+      'New status (PENDING, NEEDS_CONFIRMATION, CONFIRMED, ATTENDED, CANCELLED, COMPLETED, NO_SHOW)',
   })
   @IsString()
   status: string;
@@ -114,12 +115,40 @@ export class AdminBookingsController {
   }
 
   @Patch(':id/status')
+  @ApiOperation({
+    summary: 'Update booking status only',
+    description: 'Quick status update. For full updates use PATCH /admin/bookings/:id',
+  })
   updateBookingStatus(
     @Param('id') id: string,
     @Body() dto: UpdateBookingStatusDto,
     @Req() req,
   ) {
     return this.bookingService.updateBookingStatus(id, dto.status, req.user);
+  }
+
+  @Get(':id')
+  @ApiOperation({
+    summary: 'Get booking details',
+    description: 'Get full booking details including service, resource, user, and branch info',
+  })
+  getBookingDetails(@Param('id') id: string, @Req() req) {
+    return this.bookingService.getBookingDetails(id, req.user);
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Update booking details',
+    description:
+      'Update booking status, payment info, notes, and starred status. ' +
+      'Supports: status, paymentStatus, paymentReference, paymentMethod, isStarred, businessNotes, notes',
+  })
+  updateBooking(
+    @Param('id') id: string,
+    @Body() dto: UpdateBookingDto,
+    @Req() req,
+  ) {
+    return this.bookingService.updateBooking(id, dto, req.user);
   }
 
   @Patch(':id/reschedule')

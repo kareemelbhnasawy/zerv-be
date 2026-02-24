@@ -1,10 +1,41 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsArray, IsInt, Min } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsInt, Min, IsEnum } from 'class-validator';
+
+export enum AssetSubType {
+  ROOM = 'ROOM',
+  EQUIPMENT = 'EQUIPMENT',
+}
+
+export enum BookingMode {
+  STATIC = 'STATIC',   // Pre-defined sessions (e.g., "Zumba 2pm-4pm", "Doctor slot")
+  DYNAMIC = 'DYNAMIC', // Flexible booking within working hours (default)
+}
 
 export class CreateAssetDto {
   @ApiProperty({ example: 'Tennis Court 1', description: 'Asset name' })
   @IsString()
   name: string;
+
+  @ApiProperty({
+    example: 'ROOM',
+    description: 'Sub-type of asset (ROOM or EQUIPMENT). Only applicable for ASSET type resources.',
+    required: false,
+    enum: AssetSubType,
+  })
+  @IsOptional()
+  @IsEnum(AssetSubType)
+  subType?: AssetSubType;
+
+  @ApiProperty({
+    example: 'DYNAMIC',
+    description: 'Booking mode: STATIC (pre-defined sessions) or DYNAMIC (flexible booking)',
+    required: false,
+    enum: BookingMode,
+    default: 'DYNAMIC',
+  })
+  @IsOptional()
+  @IsEnum(BookingMode)
+  bookingMode?: BookingMode;
 
   @ApiProperty({
     example: 'Indoor tennis court with synthetic surface',

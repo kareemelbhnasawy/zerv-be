@@ -34,7 +34,10 @@ model Admin {
 model Business {
   id            String                 @id @default(cuid())
   name          String
+  slug          String?                @unique
   email         String?
+  phone         String?
+  website       String?
   description   String?
   socialLinks   SocialLink[]
   logo          String?
@@ -42,6 +45,7 @@ model Business {
   location      Json?
   openingHours  Json?
   timezone      String?                @default("Africa/Cairo")
+  language      String?                @default("en")
   approved      Boolean                @default(false)
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
@@ -80,11 +84,16 @@ model BusinessChangeRequest {
   businessId  String   @unique
   business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name        String?
+  slug        String?
   email       String?
+  phone       String?
+  website     String?
   description String?
   socialLinks Json[]
   logo        String?
   coverImage  String?
+  timezone    String?
+  language    String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
@@ -103,7 +112,7 @@ model Category {
   icon      String?
   slug      String?    @unique
   createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  updatedAt DateTime   @default(now())
   services  Service[]
   business  Business[]
 }
@@ -113,10 +122,29 @@ enum ResourceType {
   ASSET
 }
 
+enum AssetSubType {
+  ROOM
+  EQUIPMENT
+}
+
+// STATIC = Pre-defined sessions (e.g., "Zumba 2pm-4pm", "Doctor slot 2pm-4pm")
+// DYNAMIC = Flexible booking within working hours (e.g., "Barber 9am-5pm", "Padel court all day")
+enum BookingMode {
+  STATIC
+  DYNAMIC
+}
+
 model Resource {
   id            String              @id @default(cuid())
   name          String
   type          ResourceType
+  subType       AssetSubType?       // Only for ASSET type: ROOM or EQUIPMENT
+  bookingMode   BookingMode         @default(DYNAMIC) // How clients book this resource
+  
+  // Booking mode transition fields (for scheduling mode changes)
+  pendingBookingMode       BookingMode?  // New mode to switch to
+  bookingModeEffectiveDate DateTime?     // When the mode change takes effect
+  
   title         String?
   maxConcurrent Int                 @default(1)
   slotInterval  Int                 @default(30)
@@ -134,34 +162,87 @@ model Resource {
   schedules     Schedule[]
   breaks        Break[]
   exceptions    ScheduleException[]
-  bookings      Booking[]
+  staffBookings Booking[]           @relation("StaffBookings")
+  assetBookings Booking[]           @relation("AssetBookings")
   commissions   Commission[]
   staffAssignments ResourceAssignment[] @relation("StaffAssignments")
   assetAssignments ResourceAssignment[] @relation("AssetAssignments")
+  sessions      Session[]           // For STATIC mode: pre-defined sessions
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 }
 
 model Service {
-  id            String     @id @default(cuid())
-  name          String
-  description   String?
-  location      String
-  price         Float
-  color         String?
-  duration      Int        // in minutes
-  maxConcurrent Int?
-  businessId    String
-  business      Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  bookings      Booking[]
-  categories    Category[]
-  branches      Branch[]
-  resources     Resource[]
-  reviews       Review[]
-  gallery       String[]
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  id                    String                       @id @default(cuid())
+  name                  String
+  description           String?
+  location              String
+  price                 Float
+  color                 String?
+  duration              Int        // in minutes
+  maxConcurrent         Int?
+  businessId            String
+  business              Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookings              Booking[]
+  categories            Category[]
+  branches              Branch[]
+  resources             Resource[]
+  reviews               Review[]
+  gallery               String[]
+  resourceRequirements  ServiceResourceRequirement[]
+  sessions              Session[]  // For STATIC mode services
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
 }
+
+model ServiceResourceRequirement {
+  id          String        @id @default(cuid())
+  serviceId   String
+  service     Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  subType     AssetSubType  // ROOM or EQUIPMENT
+  quantity    Int           @default(1)  // How many units needed per booking
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([serviceId, subType])
+}
+
+// Pre-defined session for STATIC booking mode resources
+// E.g., "Zumba Class 2pm-4pm on Mondays", "Dr. Smith Slot 10am-12pm"
+model Session {
+  id            String    @id @default(cuid())
+  name          String    // "Zumba Class", "Morning Consultation Slot"
+  description   String?
+  
+  // Recurrence: Either a specific date OR a recurring day of week
+  date          DateTime? // Specific date (for one-time sessions)
+  dayOfWeek     Int?      // 0-6 for recurring sessions (null if specific date)
+  
+  startTime     String    // "14:00"
+  endTime       String    // "16:00"
+  
+  // Capacity
+  maxParticipants Int     @default(1)  // How many people can join this session
+  
+  // Linked resource (STATIC mode only)
+  resourceId    String
+  resource      Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  
+  // Optional: Link to a service (for pricing, etc.)
+  serviceId     String?
+  service       Service?  @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  
+  // Price override (if different from service price)
+  price         Float?
+  
+  isActive      Boolean   @default(true)
+  
+  bookings      Booking[] @relation("SessionBookings")
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
 model Schedule {
   id         String    @id @default(cuid())
   dayOfWeek  Int 
@@ -206,10 +287,19 @@ model ScheduleException {
 
 enum BookingStatus {
   PENDING
+  NEEDS_CONFIRMATION
   CONFIRMED
+  ATTENDED
   CANCELLED
   COMPLETED
   NO_SHOW
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+  PARTIALLY_PAID
 }
 
 model Booking {
@@ -221,14 +311,22 @@ model Booking {
   branchId       String
   branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
   resourceId     String?
-  resource       Resource?     @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  resource       Resource?     @relation("StaffBookings", fields: [resourceId], references: [id], onDelete: SetNull)
+  assetId        String?
+  asset          Resource?     @relation("AssetBookings", fields: [assetId], references: [id], onDelete: SetNull)
+  sessionId      String?       // For STATIC mode: the session being booked
+  session        Session?      @relation("SessionBookings", fields: [sessionId], references: [id], onDelete: SetNull)
   startTime      DateTime
   endTime        DateTime
   status         BookingStatus @default(PENDING)
-  paymentStatus  String?
+  paymentStatus  PaymentStatus @default(UNPAID)
   paymentMethod  String?
+  paymentReference String?     // Reference number for payment (e.g., transaction ID)
   partySize      Int           @default(1)
-  notes          String?
+  notes          String?       // Customer-facing notes
+  businessNotes  String?       // Internal notes - only visible to staff
+  isStarred      Boolean       @default(false)  // Mark booking as important/starred
+  isRequested    Boolean       @default(false)  // Client requested specific staff
   customerName   String?
   customerEmail  String?
   customerPhone  String?

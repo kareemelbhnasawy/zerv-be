@@ -21,6 +21,16 @@ export class CreateBookingDto {
   resourceId?: string;
 
   @ApiProperty({
+    example: 'session-uuid',
+    description:
+      'Session ID - required for STATIC mode resources (pre-defined sessions like classes)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  sessionId?: string;
+
+  @ApiProperty({
     example: '2024-12-25T10:00:00.000Z',
     description: 'Start time of the booking',
   })

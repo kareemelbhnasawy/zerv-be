@@ -17,6 +17,15 @@ export class CreateGuestBookingDto {
   @IsOptional()
   resourceId?: string;
 
+  @ApiPropertyOptional({
+    example: 'session-uuid',
+    description:
+      'Session ID - required for STATIC mode resources (pre-defined sessions like classes)',
+  })
+  @IsString()
+  @IsOptional()
+  sessionId?: string;
+
   @ApiProperty({ example: '2026-02-20T10:00:00.000Z' })
   @IsString()
   @IsNotEmpty()

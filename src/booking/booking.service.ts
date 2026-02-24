@@ -10,6 +10,7 @@ import { CreateGuestBookingDto } from 'src/dto/booking/create-guest-booking.dto'
 import { CreateAdminBookingDto } from 'src/dto/booking/create-admin-booking.dto';
 import { RescheduleBookingDto } from 'src/dto/booking/reschedule-booking.dto';
 import { GetAvailabilityDto } from 'src/dto/booking/get-availability.dto';
+import { UpdateBookingDto } from 'src/dto/booking/update-booking.dto';
 
 export interface TimeSlot {
   startTime: string;
@@ -17,21 +18,116 @@ export interface TimeSlot {
   resourceId?: string;
   resourceName?: string;
   resourceType?: string;
+  // STATIC mode session info
+  sessionId?: string;
+  sessionName?: string;
+  maxParticipants?: number;
+  currentParticipants?: number;
+  availableSpots?: number;
+  price?: number;
 }
 
 @Injectable()
 export class BookingService {
   constructor(private prisma: PrismaService) {}
 
+  /**
+   * Fetch business settings for a given branch.
+   * Returns the settings JSON fields or sensible defaults.
+   */
+  private async getBusinessSettings(branchId: string) {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { businessId: true },
+    });
+    if (!branch) return null;
+
+    const settings = await this.prisma.businessSettings.findUnique({
+      where: { businessId: branch.businessId },
+    });
+
+    return {
+      bookingPolicies: (settings?.bookingPolicies as any) || {},
+      schedulingSettings: (settings?.schedulingSettings as any) || {},
+      customerSettings: (settings?.customerSettings as any) || {},
+      paymentSettings: (settings?.paymentSettings as any) || {},
+      notificationSettings: (settings?.notificationSettings as any) || {},
+    };
+  }
+
+  /**
+   * Validate booking time against business policies (lead time, max advance booking).
+   */
+  private validateBookingTimePolicy(startDateTime: Date, bookingPolicies: any) {
+    const now = new Date();
+
+    // Minimum booking lead time (hours)
+    const leadTimeHours = bookingPolicies.bookingLeadTime;
+    if (leadTimeHours !== undefined && leadTimeHours > 0) {
+      const minBookingTime = new Date(
+        now.getTime() + leadTimeHours * 60 * 60 * 1000,
+      );
+      if (startDateTime < minBookingTime) {
+        throw new BadRequestException(
+          `Bookings must be made at least ${leadTimeHours} hour(s) in advance`,
+        );
+      }
+    }
+
+    // Maximum advance booking (days)
+    const maxAdvanceDays = bookingPolicies.maxAdvanceBooking;
+    if (maxAdvanceDays !== undefined && maxAdvanceDays > 0) {
+      const maxBookingDate = new Date(
+        now.getTime() + maxAdvanceDays * 24 * 60 * 60 * 1000,
+      );
+      if (startDateTime > maxBookingDate) {
+        throw new BadRequestException(
+          `Bookings cannot be made more than ${maxAdvanceDays} day(s) in advance`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Determine initial booking status based on auto-confirmation setting.
+   */
+  private getInitialBookingStatus(bookingPolicies: any): string {
+    if (bookingPolicies.autoConfirmation === true) {
+      return 'CONFIRMED';
+    }
+    return 'PENDING';
+  }
+
+  /**
+   * Get the effective booking mode for a resource at a specific date.
+   * Considers pending transitions - if booking date is on or after
+   * the transition effective date, returns the pending mode.
+   */
+  private getEffectiveBookingModeAtDate(
+    resource: any,
+    bookingDate: Date,
+  ): string {
+    const currentMode = resource.bookingMode;
+    const pendingMode = resource.pendingBookingMode;
+    const effectiveDate = resource.bookingModeEffectiveDate;
+
+    // If there's a pending transition and the booking date is on or after the effective date
+    if (pendingMode && effectiveDate && bookingDate >= new Date(effectiveDate)) {
+      return pendingMode;
+    }
+
+    return currentMode;
+  }
+
   async getAvailability(dto: GetAvailabilityDto): Promise<TimeSlot[]> {
     const { serviceId, branchId, date, resourceId } = dto;
     const targetDate = new Date(date);
     const dayOfWeek = targetDate.getDay();
 
-    // Fetch Service to check constraints (linked resources)
+    // Fetch Service to check constraints (linked resources) and resource requirements
     const service = await this.prisma.service.findUnique({
       where: { id: serviceId },
-      include: { resources: true },
+      include: { resources: true, resourceRequirements: true },
     });
     if (!service) {
       throw new NotFoundException('Service not found');
@@ -53,7 +149,7 @@ export class BookingService {
       status: { notIn: [BookingStatus.CANCELLED] },
     };
 
-    // Fetch Resources with Schedules, Bookings, AND Assignments
+    // Fetch Resources with Schedules, Bookings, Assignments, AND Sessions
     const resources = await this.prisma.resource.findMany({
       where: {
         id: resourceId || undefined,
@@ -64,24 +160,42 @@ export class BookingService {
         schedules: { where: dayFilter },
         breaks: { where: dayFilter },
         exceptions: { where: dateFilter },
-        bookings: { where: bookingFilter },
+        staffBookings: { where: bookingFilter },
+        // Include Sessions for STATIC mode resources
+        sessions: {
+          where: {
+            isActive: true,
+            OR: [
+              { dayOfWeek }, // Recurring session on this day
+              {
+                date: {
+                  gte: new Date(date + 'T00:00:00.000Z'),
+                  lt: new Date(date + 'T23:59:59.999Z'),
+                },
+              }, // One-time session on this date
+            ],
+          },
+          include: {
+            bookings: { where: bookingFilter },
+          },
+        },
         // Include Assignments where Staff is assigned to an Asset for this day
         staffAssignments: {
           where: dayFilter,
           include: {
             asset: {
               include: {
-                bookings: { where: bookingFilter },
+                assetBookings: { where: bookingFilter },
                 schedules: { where: dayFilter },
                 breaks: { where: dayFilter },
                 exceptions: { where: dateFilter },
-                // NEW: Include all assignments for this asset to check other staff usage
+                // Include all assignments for this asset to check other staff usage
                 staffAssignments: {
                   where: dayFilter,
                   include: {
                     staff: {
                       include: {
-                        bookings: { where: bookingFilter },
+                        staffBookings: { where: bookingFilter },
                       },
                     },
                   },
@@ -91,7 +205,7 @@ export class BookingService {
           },
         },
       },
-    });
+    } as any);
 
     if (resources.length === 0) {
       throw new NotFoundException(
@@ -108,22 +222,62 @@ export class BookingService {
       },
     });
 
+    // Fetch business settings for buffer time and overbooking
+    const settings = await this.getBusinessSettings(branchId);
+    const bufferTime =
+      settings?.schedulingSettings?.bufferTimeBetweenBookings || 0;
+    const allowOverbooking =
+      settings?.schedulingSettings?.allowOverbooking || false;
+    const overbookingPercentage =
+      settings?.schedulingSettings?.overbookingPercentage || 0;
+
     const allSlots: TimeSlot[] = [];
 
     for (const resource of resources) {
-      const slots = this.calculateSlotsForResource(
-        resource,
-        branch,
-        service.duration,
-        dayOfWeek,
+      // Get effective booking mode considering pending transitions
+      const effectiveMode = this.getEffectiveBookingModeAtDate(
+        resource as any,
+        new Date(date),
+      );
+
+      // Check if resource is STATIC or DYNAMIC mode at the booking date
+      if (effectiveMode === 'STATIC') {
+        // STATIC MODE: Return pre-defined sessions (with overbooking support)
+        const sessionSlots = this.getSessionSlotsForResource(
+          resource as any,
+          date,
+          allowOverbooking,
+          overbookingPercentage,
+        );
+        allSlots.push(...sessionSlots);
+      } else {
+        // DYNAMIC MODE: Generate slots based on schedules with buffer time
+        const slots = this.calculateSlotsForResource(
+          resource,
+          branch,
+          service.duration,
+          dayOfWeek,
+          date,
+          bufferTime,
+        );
+        allSlots.push(...slots);
+      }
+    }
+
+    // Filter by service-level resource requirements (e.g., requires ROOM)
+    let filteredSlots = allSlots;
+    if ((service as any).resourceRequirements?.length > 0) {
+      filteredSlots = await this.filterByResourceRequirements(
+        allSlots,
+        (service as any).resourceRequirements,
+        branchId,
         date,
       );
-      allSlots.push(...slots);
     }
 
     if (service.maxConcurrent) {
       return this.filterByServiceCapacity(
-        allSlots,
+        filteredSlots,
         serviceId,
         branchId,
         date,
@@ -131,7 +285,52 @@ export class BookingService {
       );
     }
 
-    return allSlots;
+    return filteredSlots;
+  }
+
+  /**
+   * For STATIC mode resources: Get pre-defined sessions as bookable slots
+   */
+  private getSessionSlotsForResource(
+    resource: any,
+    date: string,
+    allowOverbooking: boolean = false,
+    overbookingPercentage: number = 0,
+  ): TimeSlot[] {
+    const slots: TimeSlot[] = [];
+
+    if (!resource.sessions || resource.sessions.length === 0) {
+      return slots;
+    }
+
+    for (const session of resource.sessions) {
+      // Check if session has capacity available (with overbooking support)
+      const currentBookings = session.bookings?.length || 0;
+      const baseCapacity = session.maxParticipants;
+      const effectiveCapacity = allowOverbooking
+        ? Math.ceil(baseCapacity * (1 + overbookingPercentage / 100))
+        : baseCapacity;
+      const availableSpots = effectiveCapacity - currentBookings;
+
+      if (availableSpots > 0) {
+        slots.push({
+          startTime: `${date}T${session.startTime}:00.000Z`,
+          endTime: `${date}T${session.endTime}:00.000Z`,
+          resourceId: resource.id,
+          resourceName: resource.name,
+          resourceType: resource.type,
+          // Extended info for STATIC sessions
+          sessionId: session.id,
+          sessionName: session.name,
+          maxParticipants: effectiveCapacity,
+          currentParticipants: currentBookings,
+          availableSpots,
+          price: session.price,
+        } as any);
+      }
+    }
+
+    return slots;
   }
 
   private calculateSlotsForResource(
@@ -140,6 +339,7 @@ export class BookingService {
     serviceDuration: number,
     dayOfWeek: number,
     date: string,
+    bufferTimeMinutes: number = 0,
   ): TimeSlot[] {
     const wholeDayException = resource.exceptions.find(
       (e) => !e.startTime && !e.endTime && !e.isAvailable,
@@ -170,6 +370,8 @@ export class BookingService {
     const slots: TimeSlot[] = [];
     const slotInterval = resource.slotInterval || 30;
     const slotDuration = resource.slotDuration || serviceDuration;
+    // Effective slot spacing accounts for buffer time between bookings
+    const effectiveInterval = Math.max(slotInterval, slotDuration + bufferTimeMinutes);
 
     for (const schedule of schedules) {
       const workStart = this.timeToMinutes(schedule.startTime);
@@ -273,7 +475,7 @@ export class BookingService {
           });
         }
 
-        currentTime += slotInterval;
+        currentTime += effectiveInterval;
       }
     }
 
@@ -289,8 +491,11 @@ export class BookingService {
     const slotStartFull = new Date(`${date}T${slotStart}:00.000Z`);
     const slotEndFull = new Date(`${date}T${slotEnd}:00.000Z`);
 
+    // Use staffBookings for staff resources, assetBookings for asset resources
+    const bookings = resource.staffBookings || resource.assetBookings || resource.bookings || [];
+
     if (resource.type === 'ASSET') {
-      const overlappingBookings = resource.bookings.filter((b) => {
+      const overlappingBookings = bookings.filter((b) => {
         const bookingStart = new Date(b.startTime);
         const bookingEnd = new Date(b.endTime);
         return bookingStart < slotEndFull && bookingEnd > slotStartFull;
@@ -298,7 +503,7 @@ export class BookingService {
       return overlappingBookings.length >= resource.maxConcurrent;
     }
 
-    return resource.bookings.some((b) => {
+    return bookings.some((b) => {
       const bookingStart = new Date(b.startTime);
       const bookingEnd = new Date(b.endTime);
       return bookingStart < slotEndFull && bookingEnd > slotStartFull;
@@ -331,6 +536,91 @@ export class BookingService {
     }
 
     return filteredSlots;
+  }
+
+  /**
+   * Filter slots based on service resource requirements (e.g., requires ROOM or EQUIPMENT)
+   * Removes slots where no asset of the required subType is available
+   */
+  private async filterByResourceRequirements(
+    slots: TimeSlot[],
+    requirements: Array<{ subType: string; quantity: number }>,
+    branchId: string,
+    date: string,
+  ): Promise<TimeSlot[]> {
+    if (!requirements || requirements.length === 0) {
+      return slots;
+    }
+
+    const filteredSlots: TimeSlot[] = [];
+
+    for (const slot of slots) {
+      let slotAvailable = true;
+
+      for (const requirement of requirements) {
+        const availableAsset = await this.findAvailableAsset(
+          branchId,
+          requirement.subType,
+          new Date(slot.startTime),
+          new Date(slot.endTime),
+          requirement.quantity,
+        );
+
+        if (!availableAsset) {
+          slotAvailable = false;
+          break;
+        }
+      }
+
+      if (slotAvailable) {
+        filteredSlots.push(slot);
+      }
+    }
+
+    return filteredSlots;
+  }
+
+  /**
+   * Find an available asset of the given subType in the branch for the given time slot
+   * Returns the asset if available, null otherwise
+   */
+  async findAvailableAsset(
+    branchId: string,
+    subType: string,
+    startTime: Date,
+    endTime: Date,
+    requiredQuantity: number = 1,
+  ): Promise<any | null> {
+    // Find all assets of this subType in the branch
+    const assets = await this.prisma.resource.findMany({
+      where: {
+        branchId,
+        type: 'ASSET',
+        subType: subType as any,
+        isActive: true,
+      },
+      include: {
+        assetBookings: {
+          where: {
+            status: { notIn: [BookingStatus.CANCELLED] },
+            startTime: { lt: endTime },
+            endTime: { gt: startTime },
+          },
+        },
+      },
+    });
+
+    // Find an asset with available capacity
+    for (const asset of assets) {
+      const currentBookings = asset.assetBookings?.length || 0;
+      const availableCapacity = asset.maxConcurrent - currentBookings;
+
+      if (availableCapacity >= requiredQuantity) {
+        return asset;
+      }
+    }
+
+    return null;
   }
 
   private timeToMinutes(time: string): number {
@@ -383,7 +673,14 @@ export class BookingService {
             },
           },
         },
-        bookings: {
+        staffBookings: {
+          where: {
+            startTime: { lt: endTime },
+            endTime: { gt: startTime },
+            status: { notIn: [BookingStatus.CANCELLED] },
+          },
+        },
+        assetBookings: {
           where: {
             startTime: { lt: endTime },
             endTime: { gt: startTime },
@@ -396,11 +693,12 @@ export class BookingService {
     if (!resource) return 'Resource not found';
 
     // 2. Check for Booking Collision
-    if (resource.bookings.length > 0) {
+    const bookings = resource.type === 'ASSET' ? resource.assetBookings : resource.staffBookings;
+    if (bookings.length > 0) {
       if (
         resource.type === 'ASSET' &&
         resource.maxConcurrent &&
-        resource.bookings.length < resource.maxConcurrent
+        bookings.length < resource.maxConcurrent
       ) {
         // Asset has capacity, so not fully booked
       } else {
@@ -436,16 +734,43 @@ export class BookingService {
   }
 
   async createBooking(dto: CreateBookingDto, userId: string) {
-    const { serviceId, branchId, resourceId, startTime, notes } = dto;
+    const { serviceId, branchId, resourceId, startTime, notes, sessionId } =
+      dto;
 
     const service = await this.prisma.service.findUnique({
       where: { id: serviceId },
+      include: { resourceRequirements: true },
     });
     if (!service) {
       throw new NotFoundException('Service not found');
     }
 
+    // Fetch and enforce business settings
+    const settings = await this.getBusinessSettings(branchId);
+    const bookingPolicies = settings?.bookingPolicies || {};
+
     const startDateTime = new Date(startTime);
+
+    // Validate booking lead time and max advance booking
+    this.validateBookingTimePolicy(startDateTime, bookingPolicies);
+
+    // If sessionId is provided, this is a STATIC mode booking
+    if (sessionId) {
+      return this.createStaticModeBooking(
+        sessionId,
+        serviceId,
+        branchId,
+        startDateTime,
+        notes,
+        userId,
+        dto.customerName,
+        dto.customerEmail,
+        dto.customerPhone,
+        settings,
+      );
+    }
+
+    // DYNAMIC mode booking (existing logic)
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
@@ -471,6 +796,23 @@ export class BookingService {
 
       assignedResourceId = matchingSlot.resourceId;
     } else {
+      // Check if resource is STATIC mode at the booking time - require sessionId
+      const resource = await this.prisma.resource.findUnique({
+        where: { id: resourceId },
+      });
+      
+      // Get effective mode considering pending transitions
+      const effectiveMode = this.getEffectiveBookingModeAtDate(
+        resource as any,
+        startDateTime,
+      );
+      
+      if (effectiveMode === 'STATIC') {
+        throw new BadRequestException(
+          'This resource uses STATIC booking mode. Please select a specific session to book.',
+        );
+      }
+
       const availability = await this.getAvailability({
         serviceId,
         branchId,
@@ -490,16 +832,46 @@ export class BookingService {
       }
     }
 
+    // Auto-assign asset based on service resource requirements
+    let assignedAssetId: string | null = null;
+    const requirements = (service as any).resourceRequirements || [];
+    if (requirements.length > 0) {
+      // Find the first requirement and assign an available asset
+      for (const requirement of requirements) {
+        const availableAsset = await this.findAvailableAsset(
+          branchId,
+          requirement.subType,
+          startDateTime,
+          endDateTime,
+          requirement.quantity,
+        );
+
+        if (!availableAsset) {
+          throw new BadRequestException(
+            `No available ${requirement.subType} for the requested time slot`,
+          );
+        }
+
+        // Assign the first matching asset (for now, we support single asset assignment)
+        if (!assignedAssetId) {
+          assignedAssetId = availableAsset.id;
+        }
+      }
+    }
+
+    const initialStatus = this.getInitialBookingStatus(bookingPolicies);
+
     return this.prisma.booking.create({
       data: {
         userId,
         serviceId,
         branchId,
         resourceId: assignedResourceId,
+        assetId: assignedAssetId,
         startTime: startDateTime,
         endTime: endDateTime,
         notes,
-        status: 'PENDING',
+        status: initialStatus as BookingStatus,
         customerName: dto.customerName,
         customerEmail: dto.customerEmail,
         customerPhone: dto.customerPhone,
@@ -508,7 +880,99 @@ export class BookingService {
         service: true,
         branch: true,
         resource: true,
+        asset: true,
       },
+    });
+  }
+
+  /**
+   * Create a booking for STATIC mode resources (pre-defined sessions)
+   */
+  private async createStaticModeBooking(
+    sessionId: string,
+    serviceId: string,
+    branchId: string,
+    startDateTime: Date,
+    notes: string | undefined,
+    userId: string,
+    customerName?: string,
+    customerEmail?: string,
+    customerPhone?: string,
+    settings?: any,
+  ) {
+    // Fetch the session with its bookings
+    const session = await (this.prisma as any).session.findUnique({
+      where: { id: sessionId },
+      include: {
+        resource: true,
+        service: true,
+        bookings: {
+          where: { status: { notIn: ['CANCELLED'] } },
+        },
+      },
+    });
+
+    if (!session) {
+      throw new NotFoundException('Session not found');
+    }
+
+    if (!session.isActive) {
+      throw new BadRequestException('This session is no longer available');
+    }
+
+    // Validate the session belongs to the correct branch
+    if (session.resource.branchId !== branchId) {
+      throw new BadRequestException('Session does not belong to this branch');
+    }
+
+    // Check capacity (with overbooking support)
+    const currentBookings = session.bookings?.length || 0;
+    const allowOverbooking =
+      settings?.schedulingSettings?.allowOverbooking || false;
+    const overbookingPercentage =
+      settings?.schedulingSettings?.overbookingPercentage || 0;
+    const baseCapacity = session.maxParticipants;
+    const effectiveCapacity = allowOverbooking
+      ? Math.ceil(baseCapacity * (1 + overbookingPercentage / 100))
+      : baseCapacity;
+
+    if (currentBookings >= effectiveCapacity) {
+      throw new BadRequestException(
+        `This session is fully booked (${currentBookings}/${effectiveCapacity} spots taken)`,
+      );
+    }
+
+    // Calculate end time from session times
+    const dateStr = startDateTime.toISOString().split('T')[0];
+    const sessionStartTime = new Date(`${dateStr}T${session.startTime}:00.000Z`);
+    const sessionEndTime = new Date(`${dateStr}T${session.endTime}:00.000Z`);
+
+    // Use session's service if not specified, or validate provided service matches
+    const finalServiceId = session.serviceId || serviceId;
+    const bookingPolicies = settings?.bookingPolicies || {};
+    const initialStatus = this.getInitialBookingStatus(bookingPolicies);
+
+    return this.prisma.booking.create({
+      data: {
+        userId,
+        serviceId: finalServiceId,
+        branchId,
+        resourceId: session.resourceId,
+        sessionId: session.id,
+        startTime: sessionStartTime,
+        endTime: sessionEndTime,
+        notes,
+        status: initialStatus,
+        customerName,
+        customerEmail,
+        customerPhone,
+      } as any,
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        session: true,
+      } as any,
     });
   }
 
@@ -525,12 +989,53 @@ export class BookingService {
       customerPhone,
     } = dto;
 
+    // Fetch and enforce business settings
+    const settings = await this.getBusinessSettings(branchId);
+    const bookingPolicies = settings?.bookingPolicies || {};
+    const customerSettings = settings?.customerSettings || {};
+
+    // Check if guest checkout is allowed
+    if (customerSettings.guestCheckout === false) {
+      throw new BadRequestException(
+        'Guest bookings are not allowed. Please create an account to book.',
+      );
+    }
+
+    // Validate required customer fields
+    if (customerSettings.requireEmail && !customerEmail) {
+      throw new BadRequestException('Email is required for booking');
+    }
+    if (customerSettings.requirePhone && !customerPhone) {
+      throw new BadRequestException('Phone number is required for booking');
+    }
+
     const service = await this.prisma.service.findUnique({
       where: { id: serviceId },
+      include: { resourceRequirements: true },
     });
     if (!service) throw new NotFoundException('Service not found');
 
     const startDateTime = new Date(startTime);
+
+    // Validate booking lead time and max advance booking
+    this.validateBookingTimePolicy(startDateTime, bookingPolicies);
+
+    // If sessionId is provided, this is a STATIC mode booking
+    if ((dto as any).sessionId) {
+      return this.createStaticModeBooking(
+        (dto as any).sessionId,
+        serviceId,
+        branchId,
+        startDateTime,
+        notes,
+        null, // no userId for guest
+        customerName,
+        customerEmail,
+        customerPhone,
+        settings,
+      );
+    }
+
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
@@ -552,6 +1057,23 @@ export class BookingService {
         );
       assignedResourceId = matchingSlot.resourceId;
     } else {
+      // Check if resource is STATIC mode at the booking time - require sessionId
+      const resource = await this.prisma.resource.findUnique({
+        where: { id: resourceId },
+      });
+      
+      // Get effective mode considering pending transitions
+      const effectiveMode = this.getEffectiveBookingModeAtDate(
+        resource as any,
+        startDateTime,
+      );
+      
+      if (effectiveMode === 'STATIC') {
+        throw new BadRequestException(
+          'This resource uses STATIC booking mode. Please select a specific session to book.',
+        );
+      }
+
       const availability = await this.getAvailability({
         serviceId,
         branchId,
@@ -574,21 +1096,49 @@ export class BookingService {
       }
     }
 
+    // Auto-assign asset based on service resource requirements
+    let assignedAssetId: string | null = null;
+    const requirements = (service as any).resourceRequirements || [];
+    if (requirements.length > 0) {
+      for (const requirement of requirements) {
+        const availableAsset = await this.findAvailableAsset(
+          branchId,
+          requirement.subType,
+          startDateTime,
+          endDateTime,
+          requirement.quantity,
+        );
+
+        if (!availableAsset) {
+          throw new BadRequestException(
+            `No available ${requirement.subType} for the requested time slot`,
+          );
+        }
+
+        if (!assignedAssetId) {
+          assignedAssetId = availableAsset.id;
+        }
+      }
+    }
+
+    const initialStatus = this.getInitialBookingStatus(bookingPolicies);
+
     return this.prisma.booking.create({
       data: {
         serviceId,
         branchId,
         resourceId: assignedResourceId,
+        assetId: assignedAssetId,
         startTime: startDateTime,
         endTime: endDateTime,
         notes,
-        status: 'PENDING',
+        status: initialStatus as BookingStatus,
         customerName,
         customerEmail,
         customerPhone,
         bookedBy: 'guest',
       },
-      include: { service: true, branch: true, resource: true },
+      include: { service: true, branch: true, resource: true, asset: true },
     });
   }
 
@@ -606,12 +1156,12 @@ export class BookingService {
       });
       booking = await this.prisma.booking.findFirst({
         where: { id: bookingId, branch: { businessId: admin.businessId } },
-        include: { service: true },
+        include: { service: { include: { resourceRequirements: true } } },
       });
     } else {
       booking = await this.prisma.booking.findFirst({
         where: { id: bookingId, userId },
-        include: { service: true },
+        include: { service: { include: { resourceRequirements: true } } },
       });
     }
 
@@ -620,6 +1170,34 @@ export class BookingService {
       throw new BadRequestException(
         'Cannot reschedule a cancelled or completed booking',
       );
+    }
+
+    // Enforce reschedule policy for customer-initiated reschedules (not admin)
+    if (userId && !adminUser) {
+      const settings = await this.getBusinessSettings(booking.branchId);
+      const reschedulePolicy = settings?.bookingPolicies?.reschedulePolicy;
+
+      if (reschedulePolicy) {
+        if (reschedulePolicy.enabled === false) {
+          throw new BadRequestException(
+            'Online rescheduling is not allowed. Please contact the business directly.',
+          );
+        }
+
+        const deadlineHours = reschedulePolicy.hoursBeforeAppointment;
+        if (deadlineHours && deadlineHours > 0) {
+          const now = new Date();
+          const bookingStart = new Date(booking.startTime);
+          const hoursUntilBooking =
+            (bookingStart.getTime() - now.getTime()) / (1000 * 60 * 60);
+
+          if (hoursUntilBooking < deadlineHours) {
+            throw new BadRequestException(
+              `Rescheduling must be done at least ${deadlineHours} hour(s) before the appointment`,
+            );
+          }
+        }
+      }
     }
 
     const newStart = new Date(dto.startTime);
@@ -642,14 +1220,41 @@ export class BookingService {
     if (!isAvailable)
       throw new BadRequestException('The requested time slot is not available');
 
+    // Re-assign asset for the new time slot if service has resource requirements
+    let newAssetId: string | null = booking.assetId;
+    const requirements = (booking.service as any).resourceRequirements || [];
+    if (requirements.length > 0) {
+      newAssetId = null;
+      for (const requirement of requirements) {
+        const availableAsset = await this.findAvailableAsset(
+          booking.branchId,
+          requirement.subType,
+          newStart,
+          newEnd,
+          requirement.quantity,
+        );
+
+        if (!availableAsset) {
+          throw new BadRequestException(
+            `No available ${requirement.subType} for the new time slot`,
+          );
+        }
+
+        if (!newAssetId) {
+          newAssetId = availableAsset.id;
+        }
+      }
+    }
+
     return this.prisma.booking.update({
       where: { id: bookingId },
       data: {
         startTime: newStart,
         endTime: newEnd,
         resourceId: newResourceId,
+        assetId: newAssetId,
       },
-      include: { service: true, branch: true, resource: true },
+      include: { service: true, branch: true, resource: true, asset: true },
     });
   }
 
@@ -668,6 +1273,7 @@ export class BookingService {
         service: true,
         branch: true,
         resource: true,
+        asset: true,
       },
       orderBy: { startTime: 'desc' },
     });
@@ -684,6 +1290,35 @@ export class BookingService {
 
     if (booking.status === 'CANCELLED') {
       throw new BadRequestException('Booking is already cancelled');
+    }
+
+    // Enforce cancellation policy
+    const settings = await this.getBusinessSettings(booking.branchId);
+    const cancellationPolicy =
+      settings?.bookingPolicies?.cancellationPolicy;
+
+    if (cancellationPolicy) {
+      // Check if cancellations are allowed
+      if (cancellationPolicy.enabled === false) {
+        throw new BadRequestException(
+          'Online cancellations are not allowed for this business. Please contact the business directly.',
+        );
+      }
+
+      // Check cancellation deadline
+      const deadlineHours = cancellationPolicy.hoursBeforeAppointment;
+      if (deadlineHours && deadlineHours > 0) {
+        const now = new Date();
+        const bookingStart = new Date(booking.startTime);
+        const hoursUntilBooking =
+          (bookingStart.getTime() - now.getTime()) / (1000 * 60 * 60);
+
+        if (hoursUntilBooking < deadlineHours) {
+          throw new BadRequestException(
+            `Cancellations must be made at least ${deadlineHours} hour(s) before the appointment`,
+          );
+        }
+      }
     }
 
     return this.prisma.booking.update({
@@ -750,6 +1385,7 @@ export class BookingService {
           service: true,
           branch: true,
           resource: true,
+          asset: true,
           user: {
             select: {
               id: true,
@@ -796,6 +1432,81 @@ export class BookingService {
     });
   }
 
+  // --- Admin Update Booking Details ---
+  async updateBooking(
+    bookingId: string,
+    dto: UpdateBookingDto,
+    currentUser: any,
+  ) {
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
+    });
+
+    const booking = await this.prisma.booking.findFirst({
+      where: {
+        id: bookingId,
+        branch: { businessId: admin.businessId },
+      },
+      include: {
+        service: true,
+        resource: true,
+        user: true,
+        branch: true,
+      },
+    });
+
+    if (!booking) {
+      throw new NotFoundException('Booking not found');
+    }
+
+    return this.prisma.booking.update({
+      where: { id: bookingId },
+      data: {
+        status: dto.status as any,
+        paymentStatus: dto.paymentStatus as any,
+        paymentReference: dto.paymentReference,
+        paymentMethod: dto.paymentMethod,
+        isStarred: dto.isStarred,
+        businessNotes: dto.businessNotes,
+        notes: dto.notes,
+      },
+      include: {
+        service: true,
+        resource: true,
+        user: true,
+        branch: true,
+      },
+    });
+  }
+
+  // --- Get Single Booking Details (Admin) ---
+  async getBookingDetails(bookingId: string, currentUser: any) {
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
+    });
+
+    const booking = await this.prisma.booking.findFirst({
+      where: {
+        id: bookingId,
+        branch: { businessId: admin.businessId },
+      },
+      include: {
+        service: true,
+        resource: true,
+        asset: true,
+        session: true,
+        user: true,
+        branch: true,
+      },
+    });
+
+    if (!booking) {
+      throw new NotFoundException('Booking not found');
+    }
+
+    return booking;
+  }
+
   // --- Admin Delete Booking ---
   async deleteBooking(bookingId: string, currentUser: any) {
     const admin = await this.prisma.admin.findUnique({
@@ -837,6 +1548,7 @@ export class BookingService {
 
     const service = await this.prisma.service.findUnique({
       where: { id: serviceId },
+      include: { resourceRequirements: true },
     });
     if (!service) throw new NotFoundException('Service not found');
 
@@ -882,12 +1594,38 @@ export class BookingService {
       }
     }
 
+    // Auto-assign asset based on service resource requirements
+    let assignedAssetId: string | null = null;
+    const requirements = (service as any).resourceRequirements || [];
+    if (requirements.length > 0) {
+      for (const requirement of requirements) {
+        const availableAsset = await this.findAvailableAsset(
+          branchId,
+          requirement.subType,
+          startDateTime,
+          endDateTime,
+          requirement.quantity,
+        );
+
+        if (!availableAsset) {
+          throw new BadRequestException(
+            `No available ${requirement.subType} for the requested time slot`,
+          );
+        }
+
+        if (!assignedAssetId) {
+          assignedAssetId = availableAsset.id;
+        }
+      }
+    }
+
     return this.prisma.booking.create({
       data: {
         userId: userId || undefined,
         serviceId,
         branchId,
         resourceId: assignedResourceId,
+        assetId: assignedAssetId,
         startTime: startDateTime,
         endTime: endDateTime,
         notes,
@@ -897,7 +1635,7 @@ export class BookingService {
         customerPhone,
         bookedBy: 'admin',
       },
-      include: { service: true, branch: true, resource: true },
+      include: { service: true, branch: true, resource: true, asset: true },
     });
   }
 }

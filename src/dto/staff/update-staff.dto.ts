@@ -1,10 +1,35 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsArray, IsInt, IsBoolean, Min } from 'class-validator';
+import { IsString, IsOptional, IsArray, IsInt, IsBoolean, Min, IsEnum, IsDateString, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+
+export enum BookingMode {
+  STATIC = 'STATIC',
+  DYNAMIC = 'DYNAMIC',
+}
 
 export class UpdateStaffDto {
   @ApiProperty({ example: 'staff-uuid', description: 'Staff uuid' })
   @IsString()
   id: string;
+
+  @ApiProperty({
+    example: 'STATIC',
+    description: 'Booking mode: STATIC (pre-defined sessions) or DYNAMIC (flexible booking). Mode changes take effect after the last existing booking.',
+    required: false,
+    enum: BookingMode,
+  })
+  @IsOptional()
+  @IsEnum(BookingMode)
+  bookingMode?: BookingMode;
+
+  @ApiProperty({
+    example: '2026-03-01',
+    description: 'Date when the booking mode change becomes effective. If not provided, system calculates based on last booking.',
+    required: false,
+  })
+  @IsOptional()
+  @IsDateString()
+  bookingModeEffectiveDate?: string;
 
   @ApiProperty({
     example: 'Kareem Gamal',
@@ -114,4 +139,16 @@ export class UpdateStaffDto {
   @IsInt()
   @Min(5)
   slotDuration?: number;
+
+  @ApiProperty({
+    example: null,
+    description: 'Set to null to cancel a pending booking mode transition. Requires validation that no bookings exist in the pending period.',
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null ? null : value))
+  @ValidateIf((o) => o.pendingBookingMode !== null)
+  @IsEnum(BookingMode)
+  pendingBookingMode?: BookingMode | null;
 }

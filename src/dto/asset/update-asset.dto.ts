@@ -1,5 +1,16 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsArray, IsInt, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsOptional, IsArray, IsInt, Min, IsEnum, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+
+export enum AssetSubType {
+  ROOM = 'ROOM',
+  EQUIPMENT = 'EQUIPMENT',
+}
+
+export enum BookingMode {
+  STATIC = 'STATIC',
+  DYNAMIC = 'DYNAMIC',
+}
 
 export class UpdateAssetDto {
   @ApiProperty({ example: 'asset-uuid', description: 'Asset uuid' })
@@ -14,6 +25,16 @@ export class UpdateAssetDto {
   @IsOptional()
   @IsString()
   name?: string;
+
+  @ApiProperty({
+    example: 'ROOM',
+    description: 'Sub-type of asset (ROOM or EQUIPMENT)',
+    required: false,
+    enum: AssetSubType,
+  })
+  @IsOptional()
+  @IsEnum(AssetSubType)
+  subType?: AssetSubType;
 
   @ApiProperty({
     example: 'Indoor tennis court with synthetic surface',
@@ -89,4 +110,33 @@ export class UpdateAssetDto {
   @IsInt()
   @Min(5)
   slotDuration?: number;
+
+  @ApiPropertyOptional({
+    example: 'STATIC',
+    description: 'Booking mode (STATIC or DYNAMIC)',
+    enum: BookingMode,
+  })
+  @IsOptional()
+  @IsEnum(BookingMode)
+  bookingMode?: BookingMode;
+
+  @ApiPropertyOptional({
+    example: null,
+    description: 'Set to null to cancel a pending booking mode transition. Requires validation that no bookings exist in the pending period.',
+    enum: BookingMode,
+    nullable: true,
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === null ? null : value))
+  @ValidateIf((o) => o.pendingBookingMode !== null)
+  @IsEnum(BookingMode)
+  pendingBookingMode?: BookingMode | null;
+
+  @ApiPropertyOptional({
+    example: '2026-03-01',
+    description: 'When the booking mode change should take effect (if has future bookings)',
+  })
+  @IsOptional()
+  @IsString()
+  bookingModeEffectiveDate?: string;
 }

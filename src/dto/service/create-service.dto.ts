@@ -1,5 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsNumber, Min, IsArray } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsNumber,
+  Min,
+  IsArray,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+import { ServiceResourceRequirementDto } from './service-resource-requirement.dto';
 
 export class CreateServiceDto {
   @ApiProperty({ example: 'Full Body Massage', description: 'Service name' })
@@ -68,4 +77,16 @@ export class CreateServiceDto {
   @IsArray()
   @IsString({ each: true })
   gallery?: string[];
+
+  @ApiProperty({
+    example: [{ subType: 'ROOM', quantity: 1 }],
+    description: 'Resource requirements for this service (e.g., requires 1 ROOM)',
+    required: false,
+    type: [ServiceResourceRequirementDto],
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ServiceResourceRequirementDto)
+  resourceRequirements?: ServiceResourceRequirementDto[];
 }

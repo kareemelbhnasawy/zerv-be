@@ -75,4 +75,40 @@ export class UpdateBusinessRequestDto {
   @IsOptional()
   @IsString()
   timezone?: string;
+
+  @ApiProperty({
+    example: 'en',
+    description: 'Language code (e.g., en, ar)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  language?: string;
+
+  @ApiProperty({
+    example: '+20 123 456 7890',
+    description: 'Business phone number',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @ApiProperty({
+    example: 'https://www.yourbusiness.com',
+    description: 'Business website URL',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  website?: string;
+
+  @ApiProperty({
+    example: 'luxe-beauty-salon',
+    description: 'Public URL slug for the business',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  slug?: string;
 }

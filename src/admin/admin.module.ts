@@ -8,6 +8,7 @@ import { AdminSchedulingController } from './scheduling/admin-scheduling.control
 import { AdminBookingsController } from './bookings/admin-bookings.controller';
 import { AdminAuthController } from './auth/admin-auth.controller';
 import { AdminSettingsController } from './settings/admin-settings.controller';
+import { AdminSessionsController } from './sessions/admin-sessions.controller';
 import { AdminSettingsService } from './settings/admin-settings.service';
 import { BusinessModule } from 'src/business/business.module';
 import { AuthHelperModule } from 'src/auth/helper/helper.module';
@@ -19,6 +20,7 @@ import { StaffService } from 'src/staff/staff.service';
 import { AssetService } from 'src/asset/asset.service';
 import { SchedulingService } from 'src/scheduling/scheduling.service';
 import { BookingService } from 'src/booking/booking.service';
+import { SessionService } from 'src/session/session.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { MediaLibService } from 'src/media-lib/media-lib.service';
 import { MailModule } from 'src/mail/mail.module';
@@ -38,6 +40,7 @@ import { AdminDashboardService } from './dashboard/admin-dashboard.service';
     AdminBookingsController,
     AdminAuthController,
     AdminSettingsController,
+    AdminSessionsController,
     AdminDashboardController,
   ],
   providers: [
@@ -49,6 +52,7 @@ import { AdminDashboardService } from './dashboard/admin-dashboard.service';
     AssetService,
     SchedulingService,
     BookingService,
+    SessionService,
     AdminSettingsService,
     AdminDashboardService,
     PrismaService,

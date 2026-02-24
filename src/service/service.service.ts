@@ -15,7 +15,8 @@ export class ServiceService {
     const currentAdmin = await this.prisma.admin.findUnique({
       where: { id: currentUser.id },
     });
-    const { categoryIds, branchIds, ...serviceData } = dto;
+    const { categoryIds, branchIds, resourceRequirements, ...serviceData } = dto;
+    
     return this.prisma.service.create({
       data: {
         ...serviceData,
@@ -26,15 +27,28 @@ export class ServiceService {
         branches: branchIds
           ? { connect: branchIds.map((id) => ({ id })) }
           : undefined,
+        resourceRequirements: resourceRequirements
+          ? {
+              create: resourceRequirements.map((req) => ({
+                subType: req.subType,
+                quantity: req.quantity ?? 1,
+              })),
+            }
+          : undefined,
+      },
+      include: {
+        categories: true,
+        branches: true,
+        resourceRequirements: true,
       },
     });
   }
 
   async findAll() {
     const services = await this.prisma.service.findMany({
-      include: { categories: true, branches: true },
+      include: { categories: true, branches: true, resourceRequirements: true },
     });
-    let res = await Promise.all(
+    const res = await Promise.all(
       services.map(async (service) => {
         const galleryUrls = await Promise.all(
           service.gallery.map(
@@ -54,6 +68,7 @@ export class ServiceService {
         categories: true,
         branches: true,
         business: true,
+        resourceRequirements: true,
       },
     });
     if (!service) throw new NotFoundException('Service not found');
@@ -70,7 +85,16 @@ export class ServiceService {
     const currentAdmin = await this.prisma.admin.findUnique({
       where: { id: currentUser.id },
     });
-    const { id, categoryIds, branchIds, ...serviceData } = dto;
+    const { id, categoryIds, branchIds, resourceRequirements, ...serviceData } = dto;
+
+    // Handle resource requirements update
+    if (resourceRequirements !== undefined) {
+      // Delete existing requirements and create new ones
+      await this.prisma.serviceResourceRequirement.deleteMany({
+        where: { serviceId: id },
+      });
+    }
+
     return this.prisma.service.update({
       where: { id, businessId: currentAdmin.businessId },
       data: {
@@ -81,8 +105,21 @@ export class ServiceService {
         branches: branchIds
           ? { connect: branchIds.map((id) => ({ id })) }
           : undefined,
+        resourceRequirements: resourceRequirements
+          ? {
+              create: resourceRequirements.map((req) => ({
+                subType: req.subType,
+                quantity: req.quantity ?? 1,
+              })),
+            }
+          : undefined,
       },
-      include: { categories: true, business: true, branches: true },
+      include: {
+        categories: true,
+        business: true,
+        branches: true,
+        resourceRequirements: true,
+      },
     });
   }
 

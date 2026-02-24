@@ -22,6 +22,7 @@ export class BranchService {
         services: { connect: serviceIds?.map((id) => ({ id })) || [] },
         businessId: admin.businessId,
       },
+      include: { services: true, resources: true },
     });
   }
 
@@ -58,6 +59,7 @@ export class BranchService {
         ...branchData,
         services: { set: serviceIds?.map((id) => ({ id })) || [] },
       },
+      include: { services: true, resources: true },
     });
   }
 
