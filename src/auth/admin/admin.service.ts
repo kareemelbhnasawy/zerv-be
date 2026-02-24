@@ -93,6 +93,33 @@ export class AdminService {
     });
   }
 
+  async resendVerificationCode(email: string) {
+    const admin = await this.prisma.admin.findUnique({ where: { email } });
+    if (!admin) {
+      throw new NotFoundException('User not found');
+    }
+    if (admin.verified) {
+      throw new BadRequestException('Account already verified');
+    }
+    const { code, expiry } = this.helperAuth.generateVerificationCode();
+    await this.prisma.admin.update({
+      where: { email },
+      data: {
+        verificationToken: code,
+        verificationTokenExpiry: expiry,
+      },
+    });
+    this.mailService.sendOtpEmail(email, {
+      name: admin.name,
+      otp: code,
+      expiresIn: expiry.toLocaleTimeString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    });
+    return { message: 'Verification code sent successfully' };
+  }
+
   async forgetPass(dto: ForgetPassDto) {
     const { code, expiry } = this.helperAuth.generateVerificationCode();
     const user = await this.prisma.admin.update({

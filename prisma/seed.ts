@@ -3,6 +3,21 @@ import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
 
+/** Return a Date for today at a specific hour:minute */
+function todayAt(hour: number, minute = 0) {
+  const d = new Date();
+  d.setHours(hour, minute, 0, 0);
+  return d;
+}
+
+/** Return a Date offset by `days` from today at a specific hour:minute */
+function daysFromNow(days: number, hour: number, minute = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(hour, minute, 0, 0);
+  return d;
+}
+
 async function main() {
   console.log('🌱 Starting seed...');
 
@@ -27,6 +42,7 @@ async function main() {
     await prisma.socialLink.deleteMany();
     await prisma.category.deleteMany();
     await prisma.user.deleteMany();
+    await prisma.assetFile.deleteMany();
     console.log('Cleanup complete.');
   } catch (e) {
     console.warn('Cleanup warning (tables might be missing):', e);
@@ -43,7 +59,6 @@ async function main() {
 
   const createdCategories = [];
   for (const cat of categories) {
-    // Upsert to be safe, though deleteMany ran above
     const c = await prisma.category.upsert({
       where: { name: cat.name },
       update: {},
@@ -56,7 +71,6 @@ async function main() {
   // 3. Create Users
   const passwordHash = await bcrypt.hash('password123', 10);
 
-  // Customer Users
   const customer1 = await prisma.user.create({
     data: {
       email: 'jane@example.com',
@@ -80,15 +94,110 @@ async function main() {
       profileComplete: true,
     },
   });
-  console.log('✅ Seeded users');
 
-  // 4. Create Business: Luxe Spa & Wellness
+  const customer3 = await prisma.user.create({
+    data: {
+      email: 'sara@example.com',
+      password: passwordHash,
+      firstName: 'Sara',
+      lastName: 'Ali',
+      mobile: '+201123456789',
+      verified: true,
+      profileComplete: true,
+    },
+  });
+
+  const customer4 = await prisma.user.create({
+    data: {
+      email: 'omar@example.com',
+      password: passwordHash,
+      firstName: 'Omar',
+      lastName: 'Hassan',
+      mobile: '+201098765432',
+      verified: true,
+      profileComplete: true,
+    },
+  });
+
+  console.log('✅ Seeded 4 users');
+
+  const customers = [customer1, customer2, customer3, customer4];
+
+  // ═══════════════════════════════════════════════════════════════
+  // 3.5 CREATE DEMO LOGOS (AssetFile records)
+  // ═══════════════════════════════════════════════════════════════
+  // Note: These are demo AssetFile records. For actual images, you would
+  // upload files to S3 and the getAssetFile() method returns signed URLs.
+  // For demo purposes, we'll add an externalUrl field fallback in the service.
+
+  const spaLogo = await prisma.assetFile.create({
+    data: {
+      fileName: 'spa-logo.png',
+      fileExtension: '.png',
+      mimeType: 'image/png',
+      size: 50000,
+      ownerType: 'SYSTEM',
+    },
+  });
+
+  const barberLogo = await prisma.assetFile.create({
+    data: {
+      fileName: 'barber-logo.png',
+      fileExtension: '.png',
+      mimeType: 'image/png',
+      size: 45000,
+      ownerType: 'SYSTEM',
+    },
+  });
+
+  const gymLogo = await prisma.assetFile.create({
+    data: {
+      fileName: 'gym-logo.png',
+      fileExtension: '.png',
+      mimeType: 'image/png',
+      size: 48000,
+      ownerType: 'SYSTEM',
+    },
+  });
+
+  const clinicLogo = await prisma.assetFile.create({
+    data: {
+      fileName: 'clinic-logo.png',
+      fileExtension: '.png',
+      mimeType: 'image/png',
+      size: 42000,
+      ownerType: 'SYSTEM',
+    },
+  });
+
+  const padelLogo = await prisma.assetFile.create({
+    data: {
+      fileName: 'padel-logo.png',
+      fileExtension: '.png',
+      mimeType: 'image/png',
+      size: 46000,
+      ownerType: 'SYSTEM',
+    },
+  });
+
+  console.log('✅ Seeded 5 demo business logos');
+
+  // ═══════════════════════════════════════════════════════════════
+  // 4. BUSINESS 1: Luxe Spa & Wellness
+  //    Settings: cancellation enabled (24h), reschedule enabled (48h)
+  //    autoConfirmation: true, bufferTime: 15min, guestCheckout: true
+  // ═══════════════════════════════════════════════════════════════
   const spa = await prisma.business.create({
     data: {
       name: 'Luxe Spa & Wellness',
       email: 'spa@bookly.com',
       description: 'Premium spa services with multiple branches.',
       approved: true,
+      slug: 'luxe-spa',
+      logo: spaLogo.id,
+      phone: '+20212345678',
+      website: 'https://luxespa.com',
+      language: 'en',
       openingHours: {
         mon: { start: '09:00', end: '21:00' },
         tue: { start: '09:00', end: '21:00' },
@@ -96,10 +205,10 @@ async function main() {
         thu: { start: '09:00', end: '21:00' },
         fri: { start: '09:00', end: '21:00' },
         sat: { start: '10:00', end: '20:00' },
-        sun: null, // Closed
+        sun: null,
       },
       location: {
-        address: '123 Main St, KUL, Egypt',
+        address: '123 Main St, Downtown, Cairo',
         coordinates: { lat: 30.0444, lng: 31.2357 },
       },
       socialLinks: {
@@ -112,25 +221,63 @@ async function main() {
       settings: {
         create: {
           bookingPolicies: {
-            advanceBookingDays: 30,
-            cancellationHours: 24,
+            bookingLeadTime: 1,
+            maxAdvanceBooking: 60,
             autoConfirmation: true,
+            cancellationPolicy: {
+              enabled: true,
+              hoursBeforeAppointment: 24,
+            },
+            reschedulePolicy: {
+              enabled: true,
+              hoursBeforeAppointment: 48,
+            },
+            noShowPolicy: 'NONE',
+          },
+          schedulingSettings: {
+            defaultSlotDuration: 60,
+            bufferTimeBetweenAppointments: 15,
+            allowWalkIns: true,
+            allowOverbooking: false,
+            overbookingPercentage: 0,
+          },
+          customerSettings: {
+            guestCheckout: true,
+            requireEmail: true,
+            requirePhone: false,
+            showCustomerNotesToStaff: true,
           },
           paymentSettings: {
             requirePayment: false,
             acceptedMethods: ['cash', 'card'],
           },
-          notificationSettings: { emailEnabled: true },
-          schedulingSettings: { bufferTime: 15 },
-          customerSettings: { allowGuestBooking: true },
-          calendarSettings: { view: 'week', start: '09:00' },
-          brandingSettings: { primaryColor: '#4A90D9' },
+          notificationSettings: {
+            emailEnabled: true,
+            smsEnabled: false,
+            reminderHours: 24,
+          },
+          calendarSettings: {
+            defaultView: 'week',
+            timeSlotDuration: 30,
+            startOfWeek: 'monday',
+            timeFormat: '12h',
+            colorScheme: 'vivid',
+            showWeekends: true,
+            workingHoursStart: '09:00',
+            workingHoursEnd: '21:00',
+          },
+          brandingSettings: {
+            primaryColor: '#4A90D9',
+            welcomeMessage: 'Welcome to Luxe Spa & Wellness!',
+            confirmationMessage:
+              'Your appointment is confirmed. We look forward to seeing you!',
+            bookingPageTheme: 'light',
+          },
         },
       },
     },
   });
 
-  // Link Admin to Business (The requested credentials)
   await prisma.admin.create({
     data: {
       name: 'Spa Manager',
@@ -142,7 +289,7 @@ async function main() {
     },
   });
 
-  // Services
+  // Spa Services
   const massageService = await prisma.service.create({
     data: {
       name: 'Swedish Massage',
@@ -153,9 +300,7 @@ async function main() {
       business: { connect: { id: spa.id } },
       categories: { connect: { id: createdCategories[0].id } },
       location: 'See branch details',
-      resourceRequirements: {
-        create: [{ subType: 'ROOM', quantity: 1 }],
-      },
+      resourceRequirements: { create: [{ subType: 'ROOM', quantity: 1 }] },
     },
   });
 
@@ -169,17 +314,14 @@ async function main() {
       business: { connect: { id: spa.id } },
       categories: { connect: { id: createdCategories[0].id } },
       location: 'See branch details',
-      resourceRequirements: {
-        create: [{ subType: 'ROOM', quantity: 1 }],
-      },
+      resourceRequirements: { create: [{ subType: 'ROOM', quantity: 1 }] },
     },
   });
 
-  // Service requiring EQUIPMENT (Massage Table)
   const hotStoneService = await prisma.service.create({
     data: {
       name: 'Hot Stone Massage',
-      description: 'Therapeutic hot stone massage requiring specialized table',
+      description: 'Therapeutic hot stone massage',
       duration: 75,
       price: 200,
       color: '#FF6B6B',
@@ -195,7 +337,6 @@ async function main() {
     },
   });
 
-  // Service with NO resource requirements (Consultation)
   const consultationService = await prisma.service.create({
     data: {
       name: 'Wellness Consultation',
@@ -206,13 +347,10 @@ async function main() {
       business: { connect: { id: spa.id } },
       categories: { connect: { id: createdCategories[0].id } },
       location: 'See branch details',
-      // No resourceRequirements - can be done anywhere
     },
   });
 
-  // ---------------------------------------------------------
-  // BRANCH 1: Downtown (Static Staff, Fixed Asset)
-  // ---------------------------------------------------------
+  // ── Downtown Branch ──
   const downtownBranch = await prisma.branch.create({
     data: {
       name: 'Downtown Branch',
@@ -224,7 +362,6 @@ async function main() {
     },
   });
 
-  // Static Staff 1: Sarah (30 min slots)
   const staffSarah = await prisma.resource.create({
     data: {
       name: 'Sarah Jones',
@@ -233,7 +370,7 @@ async function main() {
       color: '#FF5733',
       branch: { connect: { id: downtownBranch.id } },
       slotInterval: 30,
-      slotDuration: 30, // Fixed duration preference
+      slotDuration: 30,
       services: {
         connect: [
           { id: massageService.id },
@@ -246,7 +383,6 @@ async function main() {
     },
   });
 
-  // Static Staff 2: Mike (60 min slots)
   const staffMike = await prisma.resource.create({
     data: {
       name: 'Mike Smith',
@@ -256,12 +392,13 @@ async function main() {
       branch: { connect: { id: downtownBranch.id } },
       slotInterval: 60,
       slotDuration: 60,
-      services: { connect: [{ id: massageService.id }, { id: hotStoneService.id }] },
+      services: {
+        connect: [{ id: massageService.id }, { id: hotStoneService.id }],
+      },
       isActive: true,
     },
   });
 
-  // Fixed Asset 1: Room A (Assigned room)
   const roomA = await prisma.resource.create({
     data: {
       name: 'Room A',
@@ -270,12 +407,28 @@ async function main() {
       description: 'Quiet massage room',
       color: '#3357FF',
       branch: { connect: { id: downtownBranch.id } },
-      services: { connect: [{ id: massageService.id }, { id: hotStoneService.id }] },
+      services: {
+        connect: [{ id: massageService.id }, { id: hotStoneService.id }],
+      },
       isActive: true,
     },
   });
 
-  // EQUIPMENT Asset: Massage Table (Multi-capacity = 2 in room)
+  const roomB = await prisma.resource.create({
+    data: {
+      name: 'Room B',
+      type: 'ASSET',
+      subType: 'ROOM',
+      description: 'Facial treatment room',
+      color: '#00CCFF',
+      branch: { connect: { id: downtownBranch.id } },
+      services: {
+        connect: [{ id: facialService.id }, { id: consultationService.id }],
+      },
+      isActive: true,
+    },
+  });
+
   const massageTable1 = await prisma.resource.create({
     data: {
       name: 'Massage Table 1',
@@ -304,9 +457,7 @@ async function main() {
     },
   });
 
-  // ---------------------------------------------------------
-  // BRANCH 2: Zamalek (Dynamic Staff, Varied Assets)
-  // ---------------------------------------------------------
+  // ── Zamalek Branch ──
   const zamalekBranch = await prisma.branch.create({
     data: {
       name: 'Zamalek Branch',
@@ -318,7 +469,6 @@ async function main() {
     },
   });
 
-  // Dynamic Staff: Emma (Takes service duration)
   const staffEmma = await prisma.resource.create({
     data: {
       name: 'Emma Dynamic',
@@ -326,8 +476,8 @@ async function main() {
       title: 'Top Stylist',
       color: '#FF33A6',
       branch: { connect: { id: zamalekBranch.id } },
-      slotInterval: 15, // Granularity
-      slotDuration: null, // Dynamic: null means use service duration
+      slotInterval: 15,
+      slotDuration: null,
       services: {
         connect: [
           { id: massageService.id },
@@ -340,7 +490,25 @@ async function main() {
     },
   });
 
-  // Fixed Asset: VIP Suite
+  const staffLily = await prisma.resource.create({
+    data: {
+      name: 'Lily Wang',
+      type: 'STAFF',
+      title: 'Facial Specialist',
+      color: '#FF9900',
+      branch: { connect: { id: zamalekBranch.id } },
+      slotInterval: 30,
+      slotDuration: 45,
+      services: {
+        connect: [
+          { id: facialService.id },
+          { id: consultationService.id },
+        ],
+      },
+      isActive: true,
+    },
+  });
+
   const vipSuite = await prisma.resource.create({
     data: {
       name: 'VIP Suite',
@@ -350,13 +518,16 @@ async function main() {
       color: '#FFD700',
       branch: { connect: { id: zamalekBranch.id } },
       services: {
-        connect: [{ id: massageService.id }, { id: facialService.id }, { id: hotStoneService.id }],
+        connect: [
+          { id: massageService.id },
+          { id: facialService.id },
+          { id: hotStoneService.id },
+        ],
       },
       isActive: true,
     },
   });
 
-  // Non-Fixed/Shared Asset: General Room (Multi-capacity - can handle 2 concurrent)
   const generalRoom = await prisma.resource.create({
     data: {
       name: 'General Room',
@@ -365,13 +536,14 @@ async function main() {
       description: 'Standard treatment room with 2 stations',
       color: '#C0C0C0',
       branch: { connect: { id: zamalekBranch.id } },
-      services: { connect: [{ id: massageService.id }, { id: consultationService.id }] },
-      maxConcurrent: 2, // Multi-capacity: 2 concurrent bookings
+      services: {
+        connect: [{ id: massageService.id }, { id: consultationService.id }],
+      },
+      maxConcurrent: 2,
       isActive: true,
     },
   });
 
-  // EQUIPMENT for Zamalek: Hot Stone Kit
   const hotStoneKit = await prisma.resource.create({
     data: {
       name: 'Hot Stone Kit',
@@ -386,49 +558,7 @@ async function main() {
     },
   });
 
-  console.log('✅ Seeded Branches, Staff, and Assets');
-
-  // ---------------------------------------------------------
-  // 5. Schedules & Assignments
-  // ---------------------------------------------------------
-
-  // Availability
-  // Sarah & Mike: Mon-Fri
-  for (let day = 1; day <= 5; day++) {
-    await prisma.schedule.create({
-      data: {
-        resourceId: staffSarah.id,
-        dayOfWeek: day,
-        startTime: '09:00',
-        endTime: '17:00',
-      },
-    });
-    await prisma.schedule.create({
-      data: {
-        resourceId: staffMike.id,
-        dayOfWeek: day,
-        startTime: '10:00',
-        endTime: '18:00',
-      },
-    });
-  }
-
-  // Emma: Tue-Sat (Late shift)
-  for (let day = 2; day <= 6; day++) {
-    await prisma.schedule.create({
-      data: {
-        resourceId: staffEmma.id,
-        dayOfWeek: day,
-        startTime: '11:00',
-        endTime: '20:00',
-      },
-    });
-  }
-
-  // ---------------------------------------------------------
-  // 5b. SPLIT SHIFT EXAMPLE: Staff with Multiple Shifts Per Day
-  // ---------------------------------------------------------
-  // Create a staff member with split shifts (morning + evening)
+  // Split-shift staff
   const staffAlex = await prisma.resource.create({
     data: {
       name: 'Alex Split-Shift',
@@ -438,407 +568,241 @@ async function main() {
       branch: { connect: { id: downtownBranch.id } },
       slotInterval: 30,
       slotDuration: 30,
-      services: { connect: [{ id: massageService.id }, { id: consultationService.id }] },
+      services: {
+        connect: [{ id: massageService.id }, { id: consultationService.id }],
+      },
       isActive: true,
     },
   });
 
-  // Alex works SPLIT SHIFTS: Morning 09:00-12:00 AND Evening 17:00-21:00
+  console.log('✅ Seeded Spa Branches, Staff, and Assets');
+
+  // ── Schedules ──
   for (let day = 1; day <= 5; day++) {
-    // Morning shift
-    await prisma.schedule.create({
-      data: {
-        resourceId: staffAlex.id,
-        dayOfWeek: day,
-        startTime: '09:00',
-        endTime: '12:00',
-      },
-    });
-    // Evening shift
-    await prisma.schedule.create({
-      data: {
-        resourceId: staffAlex.id,
-        dayOfWeek: day,
-        startTime: '17:00',
-        endTime: '21:00',
-      },
+    await prisma.schedule.createMany({
+      data: [
+        { resourceId: staffSarah.id, dayOfWeek: day, startTime: '09:00', endTime: '17:00' },
+        { resourceId: staffMike.id, dayOfWeek: day, startTime: '10:00', endTime: '18:00' },
+        { resourceId: staffAlex.id, dayOfWeek: day, startTime: '09:00', endTime: '12:00' },
+        { resourceId: staffAlex.id, dayOfWeek: day, startTime: '17:00', endTime: '21:00' },
+      ],
     });
   }
-  
-  // Alex also has a short break in each shift
-  for (let day = 1; day <= 5; day++) {
-    await prisma.break.create({
-      data: {
-        resourceId: staffAlex.id,
-        dayOfWeek: day,
-        startTime: '10:30',
-        endTime: '10:45',
-        name: 'Morning Break',
-      },
-    });
-    await prisma.break.create({
-      data: {
-        resourceId: staffAlex.id,
-        dayOfWeek: day,
-        startTime: '19:00',
-        endTime: '19:15',
-        name: 'Evening Break',
-      },
+  for (let day = 2; day <= 6; day++) {
+    await prisma.schedule.createMany({
+      data: [
+        { resourceId: staffEmma.id, dayOfWeek: day, startTime: '11:00', endTime: '20:00' },
+        { resourceId: staffLily.id, dayOfWeek: day, startTime: '10:00', endTime: '19:00' },
+      ],
     });
   }
 
-  console.log('✅ Seeded Alex with SPLIT SHIFTS (9am-12pm + 5pm-9pm)');
+  // Breaks
+  for (let day = 1; day <= 5; day++) {
+    await prisma.break.createMany({
+      data: [
+        { resourceId: staffSarah.id, dayOfWeek: day, startTime: '12:00', endTime: '12:30', name: 'Lunch' },
+        { resourceId: staffMike.id, dayOfWeek: day, startTime: '13:00', endTime: '14:00', name: 'Lunch' },
+        { resourceId: staffAlex.id, dayOfWeek: day, startTime: '10:30', endTime: '10:45', name: 'Morning Break' },
+        { resourceId: staffAlex.id, dayOfWeek: day, startTime: '19:00', endTime: '19:15', name: 'Evening Break' },
+      ],
+    });
+  }
+  for (let day = 2; day <= 6; day++) {
+    await prisma.break.createMany({
+      data: [
+        { resourceId: staffEmma.id, dayOfWeek: day, startTime: '15:00', endTime: '15:30', name: 'Late Lunch' },
+        { resourceId: staffLily.id, dayOfWeek: day, startTime: '14:00', endTime: '14:30', name: 'Lunch' },
+      ],
+    });
+  }
+
+  // Branch schedules
+  for (let day = 1; day <= 5; day++) {
+    await prisma.schedule.createMany({
+      data: [
+        { branchId: downtownBranch.id, dayOfWeek: day, startTime: '09:00', endTime: '21:00' },
+        { branchId: zamalekBranch.id, dayOfWeek: day, startTime: '10:00', endTime: '22:00' },
+      ],
+    });
+  }
+  await prisma.schedule.createMany({
+    data: [
+      { branchId: downtownBranch.id, dayOfWeek: 6, startTime: '10:00', endTime: '20:00' },
+      { branchId: zamalekBranch.id, dayOfWeek: 6, startTime: '10:00', endTime: '22:00' },
+    ],
+  });
 
   // Assignments
-  // Sarah -> Room A (Always)
   for (let day = 1; day <= 5; day++) {
     await prisma.resourceAssignment.create({
-      data: {
-        staffId: staffSarah.id,
-        assetId: roomA.id,
-        dayOfWeek: day,
-        startTime: '09:00',
-        endTime: '17:00',
-      },
+      data: { staffId: staffSarah.id, assetId: roomA.id, dayOfWeek: day, startTime: '09:00', endTime: '17:00' },
     });
   }
-
-  // Emma -> VIP Suite (Tue only)
   await prisma.resourceAssignment.create({
-    data: {
-      staffId: staffEmma.id,
-      assetId: vipSuite.id,
-      dayOfWeek: 2,
-      startTime: '11:00',
-      endTime: '20:00',
-    },
+    data: { staffId: staffEmma.id, assetId: vipSuite.id, dayOfWeek: 2, startTime: '11:00', endTime: '20:00' },
   });
 
-  console.log('✅ Seeded Schedules and Assignments');
-
-  // ---------------------------------------------------------
-  // 6. Branch Schedules (Operating Hours)
-  // ---------------------------------------------------------
-  // Downtown Branch: Mon-Fri 09:00-21:00, Sat 10:00-20:00
-  for (let day = 1; day <= 5; day++) {
-    await prisma.schedule.create({
-      data: {
-        branchId: downtownBranch.id,
-        dayOfWeek: day,
-        startTime: '09:00',
-        endTime: '21:00',
-      },
-    });
-  }
-  await prisma.schedule.create({
-    data: {
-      branchId: downtownBranch.id,
-      dayOfWeek: 6, // Saturday
-      startTime: '10:00',
-      endTime: '20:00',
-    },
-  });
-
-  // Zamalek Branch: Mon-Sat 10:00-22:00
-  for (let day = 1; day <= 6; day++) {
-    await prisma.schedule.create({
-      data: {
-        branchId: zamalekBranch.id,
-        dayOfWeek: day,
-        startTime: '10:00',
-        endTime: '22:00',
-      },
-    });
-  }
-
-  console.log('✅ Seeded Branch Schedules');
-
-  // ---------------------------------------------------------
-  // 6b. Breaks (Lunch breaks for staff)
-  // ---------------------------------------------------------
-  // Sarah: Lunch 12:00-12:30
-  for (let day = 1; day <= 5; day++) {
-    await prisma.break.create({
-      data: {
-        resourceId: staffSarah.id,
-        dayOfWeek: day,
-        startTime: '12:00',
-        endTime: '12:30',
-        name: 'Lunch Break',
-      },
-    });
-  }
-
-  // Mike: Lunch 13:00-14:00
-  for (let day = 1; day <= 5; day++) {
-    await prisma.break.create({
-      data: {
-        resourceId: staffMike.id,
-        dayOfWeek: day,
-        startTime: '13:00',
-        endTime: '14:00',
-        name: 'Lunch Break',
-      },
-    });
-  }
-
-  // Emma: Late lunch 15:00-15:30
-  for (let day = 2; day <= 6; day++) {
-    await prisma.break.create({
-      data: {
-        resourceId: staffEmma.id,
-        dayOfWeek: day,
-        startTime: '15:00',
-        endTime: '15:30',
-        name: 'Late Lunch',
-      },
-    });
-  }
-
-  console.log('✅ Seeded Breaks for staff');
-
-  // ---------------------------------------------------------
-  // 6c. Schedule Exceptions (Holidays/Special Days)
-  // ---------------------------------------------------------
-  const nextWeek = new Date();
-  nextWeek.setDate(nextWeek.getDate() + 7);
-
-  // Sarah takes day off next week
+  // Schedule exceptions
+  const nextWeek = daysFromNow(7, 9);
   await prisma.scheduleException.create({
-    data: {
-      resourceId: staffSarah.id,
-      date: nextWeek,
-      isAvailable: false,
-      reason: 'Personal Day Off',
-    },
+    data: { resourceId: staffSarah.id, date: nextWeek, isAvailable: false, reason: 'Personal Day Off' },
   });
 
-  // Emma has special extended hours in 2 weeks
-  const twoWeeksFromNow = new Date();
-  twoWeeksFromNow.setDate(twoWeeksFromNow.getDate() + 14);
+  console.log('✅ Seeded Spa Schedules, Breaks, Assignments');
 
-  await prisma.scheduleException.create({
-    data: {
-      resourceId: staffEmma.id,
-      date: twoWeeksFromNow,
-      isAvailable: true,
-      startTime: '09:00',
-      endTime: '22:00',
-      reason: 'Special Event - Extended Hours',
-    },
-  });
-
-  console.log('✅ Seeded Schedule Exceptions');
-
-  // ---------------------------------------------------------
-  // 7. Bookings data for Dashboard (with assetId for capacity tracking)
-  // ---------------------------------------------------------
-  const today = new Date();
-  
-  // Create specific bookings with assetId to test capacity-aware booking
-  // First, create a few explicit bookings with asset assignments
-  const explicitBookings = [];
-  
-  // Booking 1: Sarah + Room A (yesterday, completed)
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  yesterday.setHours(10, 0, 0, 0);
-  
-  explicitBookings.push({
-    startTime: yesterday,
-    endTime: new Date(yesterday.getTime() + 60 * 60000),
-    status: 'COMPLETED',
-    userId: customer1.id,
-    serviceId: massageService.id,
-    branchId: downtownBranch.id,
-    resourceId: staffSarah.id,
-    assetId: roomA.id,
-    notes: 'Test booking with Room A asset',
-    paymentStatus: 'PAID',
-    paymentMethod: 'card',
-    bookedBy: 'client',
-  });
-  
-  // Booking 2: Hot Stone with Equipment (tomorrow)
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setHours(14, 0, 0, 0);
-  
-  explicitBookings.push({
-    startTime: tomorrow,
-    endTime: new Date(tomorrow.getTime() + 75 * 60000), // 75 min for hot stone
-    status: 'CONFIRMED',
-    userId: customer2.id,
-    serviceId: hotStoneService.id,
-    branchId: downtownBranch.id,
-    resourceId: staffMike.id,
-    assetId: roomA.id, // Uses Room A
-    notes: 'Hot Stone Massage - Room A + Table 1',
-    paymentStatus: 'UNPAID',
-    paymentMethod: 'card',
-    bookedBy: 'client',
-  });
-  
-  // Booking 3: Emma + VIP Suite (tomorrow same time - different branch)
-  explicitBookings.push({
-    startTime: tomorrow,
-    endTime: new Date(tomorrow.getTime() + 60 * 60000),
-    status: 'CONFIRMED',
-    userId: customer1.id,
-    serviceId: massageService.id,
-    branchId: zamalekBranch.id,
-    resourceId: staffEmma.id,
-    assetId: vipSuite.id,
-    notes: 'VIP Suite booking',
-    paymentStatus: 'UNPAID',
-    paymentMethod: 'cash',
-    bookedBy: 'client',
-  });
-  
-  // Booking 4: General Room (multi-capacity test) - first slot
-  const dayAfterTomorrow = new Date(today);
-  dayAfterTomorrow.setDate(dayAfterTomorrow.getDate() + 2);
-  dayAfterTomorrow.setHours(11, 0, 0, 0);
-  
-  explicitBookings.push({
-    startTime: dayAfterTomorrow,
-    endTime: new Date(dayAfterTomorrow.getTime() + 60 * 60000),
-    status: 'CONFIRMED',
-    userId: customer1.id,
-    serviceId: massageService.id,
-    branchId: zamalekBranch.id,
-    resourceId: staffEmma.id,
-    assetId: generalRoom.id,
-    notes: 'General Room - slot 1 of 2',
-    paymentStatus: 'UNPAID',
-    paymentMethod: 'card',
-    bookedBy: 'client',
-  });
-  
-  // Booking 5: Consultation (no asset required)
-  explicitBookings.push({
-    startTime: new Date(dayAfterTomorrow.getTime() + 2 * 60 * 60000),
-    endTime: new Date(dayAfterTomorrow.getTime() + 2.5 * 60 * 60000),
-    status: 'CONFIRMED',
-    userId: customer2.id,
-    serviceId: consultationService.id,
-    branchId: downtownBranch.id,
-    resourceId: staffSarah.id,
-    assetId: null, // No asset needed for consultation
-    notes: 'Free consultation - no room required',
-    paymentStatus: 'PAID',
-    paymentMethod: 'cash',
-    bookedBy: 'client',
-  });
-  
-  await prisma.booking.createMany({ data: explicitBookings });
-  console.log('✅ Seeded 5 explicit bookings with assetId assignments');
-
-  // Additional random bookings for dashboard variety
-  const bookingData = [];
-
-  for (let i = -30; i <= 30; i++) {
-    if (i === 0) continue;
-
-    const isPast = i < 0;
-    // Status distribution
-    let status: any = 'CONFIRMED';
-    if (isPast) status = Math.random() > 0.2 ? 'COMPLETED' : 'CANCELLED';
-    else status = Math.random() > 0.6 ? 'CONFIRMED' : 'PENDING';
-
-    // Mix branches/staff
+  // ── Spa Bookings ──
+  // Past bookings (COMPLETED/CANCELLED) for dashboard history
+  const spaBookingsPast: any[] = [];
+  for (let i = -30; i <= -1; i++) {
+    const status = Math.random() > 0.15 ? 'COMPLETED' : 'CANCELLED';
     const branch = i % 3 === 0 ? zamalekBranch : downtownBranch;
-    const resource =
-      i % 3 === 0 ? staffEmma : i % 2 === 0 ? staffSarah : staffMike;
-    const user = i % 2 === 0 ? customer1 : customer2;
-    const service = massageService;
-    
-    // Assign asset based on branch
-    const asset = i % 3 === 0 ? vipSuite : roomA;
+    const resource = i % 4 === 0 ? staffEmma : i % 3 === 0 ? staffLily : i % 2 === 0 ? staffSarah : staffMike;
+    const asset = i % 4 === 0 ? vipSuite : i % 3 === 0 ? generalRoom : i % 2 === 0 ? roomA : roomB;
+    const user = customers[Math.abs(i) % customers.length];
+    const service =
+      i % 4 === 0 ? hotStoneService : i % 3 === 0 ? facialService : i % 2 === 0 ? massageService : consultationService;
 
-    // Time
-    const date = new Date(today);
-    date.setDate(date.getDate() + i);
-    date.setHours(12 + (Math.abs(i) % 5), 0, 0, 0);
-
-    bookingData.push({
-      startTime: date,
-      endTime: new Date(date.getTime() + 60 * 60000), // 1 hour later
+    spaBookingsPast.push({
+      startTime: daysFromNow(i, 10 + (Math.abs(i) % 6)),
+      endTime: daysFromNow(i, 11 + (Math.abs(i) % 6)),
       status,
       userId: user.id,
       serviceId: service.id,
       branchId: branch.id,
       resourceId: resource.id,
-      assetId: asset.id, // Include asset assignment
-      notes: `Test Booking ${i}`,
-      paymentStatus: isPast ? 'PAID' : 'UNPAID',
-      paymentMethod: 'card',
+      assetId: asset.id,
+      notes: `Past booking ${Math.abs(i)} days ago`,
+      paymentStatus: status === 'COMPLETED' ? 'PAID' : 'UNPAID',
+      paymentMethod: i % 2 === 0 ? 'card' : 'cash',
       bookedBy: 'client',
     });
   }
+  await prisma.booking.createMany({ data: spaBookingsPast });
 
-  await prisma.booking.createMany({ data: bookingData });
-  console.log('✅ Seeded 50+ mixed bookings');
+  // Upcoming bookings: spread across all staff + rooms, covering next 2 weeks
+  const spaBookingsUpcoming: any[] = [
+    // Sarah – Downtown (Room A) – next 7 days
+    { startTime: daysFromNow(1, 9), endTime: daysFromNow(1, 10), status: 'CONFIRMED', userId: customer1.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffSarah.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Sarah - massage' },
+    { startTime: daysFromNow(1, 14), endTime: daysFromNow(1, 14, 45), status: 'CONFIRMED', userId: customer2.id, serviceId: facialService.id, branchId: downtownBranch.id, resourceId: staffSarah.id, assetId: roomB.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Sarah - facial' },
+    { startTime: daysFromNow(2, 10), endTime: daysFromNow(2, 10, 30), status: 'PENDING', userId: customer3.id, serviceId: consultationService.id, branchId: downtownBranch.id, resourceId: staffSarah.id, assetId: roomB.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Sarah - consultation' },
+    { startTime: daysFromNow(3, 11), endTime: daysFromNow(3, 12, 15), status: 'CONFIRMED', userId: customer4.id, serviceId: hotStoneService.id, branchId: downtownBranch.id, resourceId: staffSarah.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Sarah - hot stone' },
+    { startTime: daysFromNow(5, 9, 30), endTime: daysFromNow(5, 10, 30), status: 'CONFIRMED', userId: customer1.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffSarah.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Sarah upcoming' },
+    { startTime: daysFromNow(7, 13), endTime: daysFromNow(7, 13, 45), status: 'CONFIRMED', userId: customer2.id, serviceId: facialService.id, branchId: downtownBranch.id, resourceId: staffSarah.id, assetId: roomB.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Sarah week 2' },
 
-  // 8. Reviews
-  await prisma.review.create({
-    data: {
-      business: { connect: { id: spa.id } },
-      user: { connect: { id: customer1.id } },
-      service: { connect: { id: massageService.id } },
-      rating: 5,
-      comment: 'Excellent service!',
-    },
+    // Mike – Downtown (Room A) – next 7 days
+    { startTime: daysFromNow(1, 10), endTime: daysFromNow(1, 11), status: 'CONFIRMED', userId: customer2.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffMike.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Mike - massage' },
+    { startTime: daysFromNow(2, 14), endTime: daysFromNow(2, 15, 15), status: 'CONFIRMED', userId: customer3.id, serviceId: hotStoneService.id, branchId: downtownBranch.id, resourceId: staffMike.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Mike - hot stone' },
+    { startTime: daysFromNow(4, 11), endTime: daysFromNow(4, 12), status: 'PENDING', userId: customer4.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffMike.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Mike pending' },
+    { startTime: daysFromNow(6, 10), endTime: daysFromNow(6, 11), status: 'CONFIRMED', userId: customer1.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffMike.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Mike week 2' },
+    { startTime: daysFromNow(8, 15), endTime: daysFromNow(8, 16, 15), status: 'CONFIRMED', userId: customer2.id, serviceId: hotStoneService.id, branchId: downtownBranch.id, resourceId: staffMike.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Mike far' },
+
+    // Alex – Downtown – split shift slots
+    { startTime: daysFromNow(1, 17), endTime: daysFromNow(1, 17, 30), status: 'CONFIRMED', userId: customer4.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffAlex.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Alex evening' },
+    { startTime: daysFromNow(3, 9), endTime: daysFromNow(3, 9, 30), status: 'CONFIRMED', userId: customer1.id, serviceId: consultationService.id, branchId: downtownBranch.id, resourceId: staffAlex.id, assetId: null, paymentStatus: 'PAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Alex morning' },
+    { startTime: daysFromNow(5, 18), endTime: daysFromNow(5, 18, 30), status: 'PENDING', userId: customer3.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffAlex.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Alex evening pending' },
+
+    // Emma – Zamalek (VIP Suite + General Room)
+    { startTime: daysFromNow(1, 11), endTime: daysFromNow(1, 12), status: 'CONFIRMED', userId: customer1.id, serviceId: massageService.id, branchId: zamalekBranch.id, resourceId: staffEmma.id, assetId: vipSuite.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Emma VIP massage' },
+    { startTime: daysFromNow(2, 13), endTime: daysFromNow(2, 13, 45), status: 'CONFIRMED', userId: customer2.id, serviceId: facialService.id, branchId: zamalekBranch.id, resourceId: staffEmma.id, assetId: generalRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Emma facial' },
+    { startTime: daysFromNow(3, 16), endTime: daysFromNow(3, 17, 15), status: 'CONFIRMED', userId: customer3.id, serviceId: hotStoneService.id, branchId: zamalekBranch.id, resourceId: staffEmma.id, assetId: vipSuite.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Emma hot stone' },
+    { startTime: daysFromNow(6, 12), endTime: daysFromNow(6, 13), status: 'CONFIRMED', userId: customer4.id, serviceId: massageService.id, branchId: zamalekBranch.id, resourceId: staffEmma.id, assetId: vipSuite.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Emma week 2' },
+    { startTime: daysFromNow(9, 14), endTime: daysFromNow(9, 15), status: 'PENDING', userId: customer1.id, serviceId: massageService.id, branchId: zamalekBranch.id, resourceId: staffEmma.id, assetId: generalRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Emma far pending' },
+
+    // Lily – Zamalek (General Room)
+    { startTime: daysFromNow(1, 10), endTime: daysFromNow(1, 10, 45), status: 'CONFIRMED', userId: customer3.id, serviceId: facialService.id, branchId: zamalekBranch.id, resourceId: staffLily.id, assetId: generalRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Lily facial' },
+    { startTime: daysFromNow(2, 11), endTime: daysFromNow(2, 11, 30), status: 'CONFIRMED', userId: customer4.id, serviceId: consultationService.id, branchId: zamalekBranch.id, resourceId: staffLily.id, assetId: null, paymentStatus: 'PAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Lily consult' },
+    { startTime: daysFromNow(4, 15), endTime: daysFromNow(4, 15, 45), status: 'CONFIRMED', userId: customer1.id, serviceId: facialService.id, branchId: zamalekBranch.id, resourceId: staffLily.id, assetId: generalRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Lily upcoming' },
+    { startTime: daysFromNow(7, 13, 30), endTime: daysFromNow(7, 14, 15), status: 'PENDING', userId: customer2.id, serviceId: facialService.id, branchId: zamalekBranch.id, resourceId: staffLily.id, assetId: generalRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Lily week 2' },
+
+    // Today's bookings (for live dashboard view)
+    { startTime: todayAt(10), endTime: todayAt(11), status: 'CONFIRMED', userId: customer1.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffSarah.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Today Sarah 10am' },
+    { startTime: todayAt(11), endTime: todayAt(12), status: 'CONFIRMED', userId: customer2.id, serviceId: massageService.id, branchId: downtownBranch.id, resourceId: staffMike.id, assetId: roomA.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Today Mike 11am' },
+    { startTime: todayAt(12), endTime: todayAt(12, 45), status: 'CONFIRMED', userId: customer3.id, serviceId: facialService.id, branchId: zamalekBranch.id, resourceId: staffEmma.id, assetId: generalRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Today Emma noon' },
+    { startTime: todayAt(14), endTime: todayAt(14, 45), status: 'CONFIRMED', userId: customer4.id, serviceId: facialService.id, branchId: zamalekBranch.id, resourceId: staffLily.id, assetId: generalRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Today Lily 2pm' },
+  ];
+  await prisma.booking.createMany({ data: spaBookingsUpcoming });
+
+  console.log(`✅ Seeded spa bookings (${spaBookingsPast.length} past + ${spaBookingsUpcoming.length} upcoming)`);
+
+  // ── Commissions ──
+  await prisma.commission.createMany({
+    data: [
+      { staffId: staffSarah.id, type: 'PERCENTAGE', value: 10, scope: 'GLOBAL' },
+      { staffId: staffMike.id, type: 'FIXED', value: 15, scope: 'GLOBAL' },
+      { staffId: staffEmma.id, type: 'PERCENTAGE', value: 20, scope: 'SERVICE', scopeId: facialService.id },
+      { staffId: staffLily.id, type: 'PERCENTAGE', value: 15, scope: 'SERVICE', scopeId: facialService.id },
+    ],
   });
-  await prisma.review.create({
-    data: {
-      business: { connect: { id: spa.id } },
-      user: { connect: { id: customer2.id } },
-      service: { connect: { id: facialService.id } },
-      rating: 4,
-      comment: 'Good but pricey.',
-    },
+
+  // ── Reviews ──
+  // Fetch the IDs of completed bookings for the spa so reviews link to real bookings
+  const spaCompletedBookings = await prisma.booking.findMany({
+    where: { branchId: { in: [downtownBranch.id, zamalekBranch.id] }, status: 'COMPLETED' },
+    take: 16,
   });
 
-  // 8b. Create Commissions
-  await prisma.commission.create({
-    data: {
-      staffId: staffSarah.id,
-      type: 'PERCENTAGE',
-      value: 10,
-      scope: 'GLOBAL',
-    },
-  });
+  const spaReviewData = [
+    { rating: 5, comment: 'Absolutely incredible! Sarah is amazing, I felt completely rejuvenated.' },
+    { rating: 5, comment: 'The hot stone massage was the best I have ever had. Will definitely be back!' },
+    { rating: 4, comment: 'Great facial treatment, skin feels wonderful. Just a bit pricey.' },
+    { rating: 5, comment: 'Emma is a true professional. The VIP suite is gorgeous, totally worth it.' },
+    { rating: 4, comment: 'Very relaxing atmosphere and friendly staff. Loved the consultation.' },
+    { rating: 3, comment: 'Good massage but had to wait 10 minutes past my appointment time.' },
+    { rating: 5, comment: 'Mike knows exactly what he\'s doing. Best Swedish massage in Cairo!' },
+    { rating: 4, comment: 'Really nice experience overall. The rooms are clean and well-maintained.' },
+    { rating: 5, comment: 'Lily did a wonderful facial, my skin is glowing! Booking again next week.' },
+    { rating: 4, comment: 'Smooth booking process, professional staff, great results.' },
+    { rating: 5, comment: 'The hot stone therapy really helped my back pain. Highly recommended!' },
+    { rating: 3, comment: 'Decent service but the music was too loud for a spa environment.' },
+    { rating: 5, comment: 'Zamalek branch is stunning! The VIP suite experience was unforgettable.' },
+    { rating: 4, comment: 'Alex was very accommodating with my last-minute schedule. Great service.' },
+    { rating: 5, comment: 'Best spa in the city, hands down. Consistent quality across visits.' },
+    { rating: 4, comment: 'Very professional. The consultation helped me understand my skin better.' },
+  ];
 
-  await prisma.commission.create({
-    data: {
-      staffId: staffMike.id,
-      type: 'FIXED',
-      value: 15, // Higher fixed rate
-      scope: 'GLOBAL',
-    },
-  });
+  const servicePool = [massageService, facialService, hotStoneService, consultationService];
+  for (let i = 0; i < Math.min(spaReviewData.length, spaCompletedBookings.length); i++) {
+    const b = spaCompletedBookings[i];
+    await prisma.review.create({
+      data: {
+        business: { connect: { id: spa.id } },
+        user: { connect: { id: b.userId! } },
+        service: { connect: { id: b.serviceId! } },
+        rating: spaReviewData[i].rating,
+        comment: spaReviewData[i].comment,
+      },
+    });
+  }
+  // Extra reviews not linked to specific bookings
+  for (let i = spaCompletedBookings.length; i < spaReviewData.length; i++) {
+    const user = customers[i % customers.length];
+    const service = servicePool[i % servicePool.length];
+    await prisma.review.create({
+      data: {
+        business: { connect: { id: spa.id } },
+        user: { connect: { id: user.id } },
+        service: { connect: { id: service.id } },
+        rating: spaReviewData[i].rating,
+        comment: spaReviewData[i].comment,
+      },
+    });
+  }
 
-  await prisma.commission.create({
-    data: {
-      staffId: staffEmma.id,
-      type: 'PERCENTAGE',
-      value: 20,
-      scope: 'SERVICE',
-      scopeId: facialService.id, // Only for facials
-    },
-  });
-  console.log(
-    '✅ Seeded commissions for Sarah (10%), Mike (Fixed 15), Emma (20% on Facials)',
-  );
+  console.log(`✅ Seeded ${spaReviewData.length} spa reviews`);
 
-  // 9. Second Business (The Barbershop) - Complete with EQUIPMENT assets
+  // ═══════════════════════════════════════════════════════════════
+  // 5. BUSINESS 2: The Barbershop
+  //    Settings: cancellation disabled (must call), autoConfirmation: true
+  // ═══════════════════════════════════════════════════════════════
   const barbershop = await prisma.business.create({
     data: {
       name: 'The Barbershop',
       email: 'barber@bookly.com',
       description: 'Classic cuts and modern styles.',
       approved: true,
+      slug: 'the-barbershop',
+      logo: barberLogo.id,
       openingHours: {
         mon: { start: '08:00', end: '20:00' },
         tue: { start: '08:00', end: '20:00' },
@@ -848,7 +812,32 @@ async function main() {
         sat: { start: '09:00', end: '18:00' },
         sun: { start: '10:00', end: '16:00' },
       },
-      settings: { create: { bookingPolicies: { autoConfirmation: true } } },
+      settings: {
+        create: {
+          bookingPolicies: {
+            bookingLeadTime: 0,
+            maxAdvanceBooking: 30,
+            autoConfirmation: true,
+            cancellationPolicy: {
+              enabled: false, // ← cancellations disabled: must call
+            },
+            reschedulePolicy: {
+              enabled: true,
+              hoursBeforeAppointment: 2,
+            },
+          },
+          schedulingSettings: {
+            bufferTimeBetweenAppointments: 5,
+            allowWalkIns: true,
+            allowOverbooking: false,
+          },
+          customerSettings: {
+            guestCheckout: true,
+            requireEmail: false,
+            requirePhone: true,
+          },
+        },
+      },
     },
   });
 
@@ -863,7 +852,6 @@ async function main() {
     },
   });
 
-  // Barbershop Services
   const haircutService = await prisma.service.create({
     data: {
       name: 'Classic Haircut',
@@ -872,11 +860,9 @@ async function main() {
       price: 25,
       color: '#2C3E50',
       business: { connect: { id: barbershop.id } },
-      categories: { connect: { id: createdCategories[2].id } }, // Barbershop category
+      categories: { connect: { id: createdCategories[2].id } },
       location: 'Main floor',
-      resourceRequirements: {
-        create: [{ subType: 'EQUIPMENT', quantity: 1 }], // Requires Barber Chair
-      },
+      resourceRequirements: { create: [{ subType: 'EQUIPMENT', quantity: 1 }] },
     },
   });
 
@@ -890,9 +876,7 @@ async function main() {
       business: { connect: { id: barbershop.id } },
       categories: { connect: { id: createdCategories[2].id } },
       location: 'Main floor',
-      resourceRequirements: {
-        create: [{ subType: 'EQUIPMENT', quantity: 1 }],
-      },
+      resourceRequirements: { create: [{ subType: 'EQUIPMENT', quantity: 1 }] },
     },
   });
 
@@ -908,14 +892,13 @@ async function main() {
       location: 'VIP area',
       resourceRequirements: {
         create: [
-          { subType: 'ROOM', quantity: 1 }, // VIP Room
-          { subType: 'EQUIPMENT', quantity: 1 }, // Barber Chair
+          { subType: 'ROOM', quantity: 1 },
+          { subType: 'EQUIPMENT', quantity: 1 },
         ],
       },
     },
   });
 
-  // Consultation - No equipment needed
   const barberConsultation = await prisma.service.create({
     data: {
       name: 'Style Consultation',
@@ -926,11 +909,9 @@ async function main() {
       business: { connect: { id: barbershop.id } },
       categories: { connect: { id: createdCategories[2].id } },
       location: 'Reception',
-      // No resourceRequirements
     },
   });
 
-  // Barbershop Branch
   const barberMainBranch = await prisma.branch.create({
     data: {
       name: 'Main Street Barbershop',
@@ -942,7 +923,6 @@ async function main() {
     },
   });
 
-  // Barbershop Staff
   const barberJohn = await prisma.resource.create({
     data: {
       name: 'John The Barber',
@@ -951,7 +931,7 @@ async function main() {
       color: '#1ABC9C',
       branch: { connect: { id: barberMainBranch.id } },
       slotInterval: 15,
-      slotDuration: null, // Uses service duration
+      slotDuration: null,
       services: {
         connect: [
           { id: haircutService.id },
@@ -974,16 +954,12 @@ async function main() {
       slotInterval: 30,
       slotDuration: 30,
       services: {
-        connect: [
-          { id: haircutService.id },
-          { id: beardTrimService.id },
-        ],
+        connect: [{ id: haircutService.id }, { id: beardTrimService.id }],
       },
       isActive: true,
     },
   });
 
-  // Barbershop EQUIPMENT Assets: Barber Chairs
   const barberChair1 = await prisma.resource.create({
     data: {
       name: 'Barber Chair 1',
@@ -993,11 +969,7 @@ async function main() {
       color: '#2ECC71',
       branch: { connect: { id: barberMainBranch.id } },
       services: {
-        connect: [
-          { id: haircutService.id },
-          { id: beardTrimService.id },
-          { id: fullServicePackage.id },
-        ],
+        connect: [{ id: haircutService.id }, { id: beardTrimService.id }, { id: fullServicePackage.id }],
       },
       maxConcurrent: 1,
       isActive: true,
@@ -1013,11 +985,7 @@ async function main() {
       color: '#2ECC71',
       branch: { connect: { id: barberMainBranch.id } },
       services: {
-        connect: [
-          { id: haircutService.id },
-          { id: beardTrimService.id },
-          { id: fullServicePackage.id },
-        ],
+        connect: [{ id: haircutService.id }, { id: beardTrimService.id }, { id: fullServicePackage.id }],
       },
       maxConcurrent: 1,
       isActive: true,
@@ -1032,15 +1000,12 @@ async function main() {
       description: 'Shared chair for walk-ins',
       color: '#F39C12',
       branch: { connect: { id: barberMainBranch.id } },
-      services: {
-        connect: [{ id: haircutService.id }],
-      },
+      services: { connect: [{ id: haircutService.id }] },
       maxConcurrent: 1,
       isActive: true,
     },
   });
 
-  // Barbershop ROOM Asset: VIP Room
   const vipRoom = await prisma.resource.create({
     data: {
       name: 'VIP Room',
@@ -1055,201 +1020,96 @@ async function main() {
     },
   });
 
-  // Barbershop Staff Schedules
   for (let day = 1; day <= 6; day++) {
-    await prisma.schedule.create({
-      data: {
-        resourceId: barberJohn.id,
-        dayOfWeek: day,
-        startTime: '08:00',
-        endTime: '18:00',
-      },
-    });
+    await prisma.schedule.create({ data: { resourceId: barberJohn.id, dayOfWeek: day, startTime: '08:00', endTime: '18:00' } });
     if (day <= 5) {
-      await prisma.schedule.create({
-        data: {
-          resourceId: barberTom.id,
-          dayOfWeek: day,
-          startTime: '09:00',
-          endTime: '17:00',
-        },
-      });
+      await prisma.schedule.create({ data: { resourceId: barberTom.id, dayOfWeek: day, startTime: '09:00', endTime: '17:00' } });
     }
-  }
-
-  // Barbershop Branch Schedule
-  for (let day = 1; day <= 6; day++) {
     await prisma.schedule.create({
-      data: {
-        branchId: barberMainBranch.id,
-        dayOfWeek: day,
-        startTime: day === 6 ? '09:00' : '08:00',
-        endTime: day === 6 ? '18:00' : '20:00',
-      },
+      data: { branchId: barberMainBranch.id, dayOfWeek: day, startTime: day === 6 ? '09:00' : '08:00', endTime: day === 6 ? '18:00' : '20:00' },
     });
   }
-  // Sunday
-  await prisma.schedule.create({
-    data: {
-      branchId: barberMainBranch.id,
-      dayOfWeek: 0,
-      startTime: '10:00',
-      endTime: '16:00',
-    },
-  });
+  await prisma.schedule.create({ data: { branchId: barberMainBranch.id, dayOfWeek: 0, startTime: '10:00', endTime: '16:00' } });
 
-  // Add Breaks (Lunch) for John
   for (let day = 1; day <= 6; day++) {
-    await prisma.break.create({
+    await prisma.break.create({ data: { resourceId: barberJohn.id, dayOfWeek: day, startTime: '12:00', endTime: '13:00', name: 'Lunch Break' } });
+  }
+
+  // Barber upcoming bookings
+  const barberUpcoming: any[] = [
+    { startTime: todayAt(9), endTime: todayAt(9, 30), status: 'CONFIRMED', userId: customer1.id, serviceId: haircutService.id, branchId: barberMainBranch.id, resourceId: barberJohn.id, assetId: barberChair1.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'John - chair 1 today' },
+    { startTime: todayAt(9), endTime: todayAt(9, 30), status: 'CONFIRMED', userId: customer2.id, serviceId: haircutService.id, branchId: barberMainBranch.id, resourceId: barberTom.id, assetId: barberChair2.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'Tom - chair 2 today' },
+    { startTime: todayAt(10), endTime: todayAt(10, 30), status: 'CONFIRMED', userId: customer3.id, serviceId: beardTrimService.id, branchId: barberMainBranch.id, resourceId: barberJohn.id, assetId: barberChair1.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'John - beard today' },
+    { startTime: daysFromNow(1, 9), endTime: daysFromNow(1, 10), status: 'CONFIRMED', userId: customer4.id, serviceId: fullServicePackage.id, branchId: barberMainBranch.id, resourceId: barberJohn.id, assetId: vipRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'John VIP full' },
+    { startTime: daysFromNow(1, 10), endTime: daysFromNow(1, 10, 30), status: 'CONFIRMED', userId: customer1.id, serviceId: haircutService.id, branchId: barberMainBranch.id, resourceId: barberTom.id, assetId: barberChair2.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Tom haircut tomorrow' },
+    { startTime: daysFromNow(2, 9, 30), endTime: daysFromNow(2, 10), status: 'CONFIRMED', userId: customer2.id, serviceId: beardTrimService.id, branchId: barberMainBranch.id, resourceId: barberTom.id, assetId: barberChair3.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Tom beard +2' },
+    { startTime: daysFromNow(3, 14), endTime: daysFromNow(3, 14, 30), status: 'PENDING', userId: customer3.id, serviceId: haircutService.id, branchId: barberMainBranch.id, resourceId: barberJohn.id, assetId: barberChair1.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'John pending +3' },
+    { startTime: daysFromNow(4, 11), endTime: daysFromNow(4, 12), status: 'CONFIRMED', userId: customer4.id, serviceId: fullServicePackage.id, branchId: barberMainBranch.id, resourceId: barberJohn.id, assetId: vipRoom.id, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: 'John VIP +4' },
+    { startTime: daysFromNow(5, 9), endTime: daysFromNow(5, 9, 30), status: 'CONFIRMED', userId: customer1.id, serviceId: haircutService.id, branchId: barberMainBranch.id, resourceId: barberTom.id, assetId: barberChair2.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'Tom +5' },
+    { startTime: daysFromNow(7, 10), endTime: daysFromNow(7, 10, 15), status: 'CONFIRMED', userId: customer2.id, serviceId: barberConsultation.id, branchId: barberMainBranch.id, resourceId: barberJohn.id, assetId: null, paymentStatus: 'PAID', paymentMethod: 'cash', bookedBy: 'client', notes: 'John consult week 2' },
+  ];
+
+  // Past barber bookings
+  const barberPast: any[] = [];
+  for (let i = -20; i <= -1; i++) {
+    const status = Math.random() > 0.1 ? 'COMPLETED' : 'CANCELLED';
+    const resource = i % 2 === 0 ? barberJohn : barberTom;
+    const asset = i % 3 === 0 ? vipRoom : i % 2 === 0 ? barberChair1 : barberChair2;
+    const service = i % 3 === 0 ? fullServicePackage : i % 2 === 0 ? haircutService : beardTrimService;
+    barberPast.push({
+      startTime: daysFromNow(i, 10),
+      endTime: daysFromNow(i, 10, 30),
+      status,
+      userId: customers[Math.abs(i) % customers.length].id,
+      serviceId: service.id,
+      branchId: barberMainBranch.id,
+      resourceId: resource.id,
+      assetId: asset.id,
+      paymentStatus: status === 'COMPLETED' ? 'PAID' : 'UNPAID',
+      paymentMethod: 'cash',
+      bookedBy: 'client',
+    });
+  }
+
+  await prisma.booking.createMany({ data: [...barberUpcoming, ...barberPast] });
+
+  // Barber reviews
+  const barberReviewTexts = [
+    { rating: 5, comment: 'John is a legend! Best haircut I\'ve ever had.' },
+    { rating: 4, comment: 'Tom did a clean fade, very happy with the result.' },
+    { rating: 5, comment: 'The full service package is incredible value. Highly recommend!' },
+    { rating: 5, comment: 'Always consistent quality. My go-to barbershop in Cairo.' },
+    { rating: 3, comment: 'Good cut but had to wait. Would help to have better time management.' },
+    { rating: 4, comment: 'Clean place, professional barbers, affordable prices.' },
+    { rating: 5, comment: 'John shaped my beard perfectly. Exactly what I was looking for.' },
+    { rating: 4, comment: 'VIP Room experience was worth it. Very private and comfortable.' },
+  ];
+
+  for (let i = 0; i < barberReviewTexts.length; i++) {
+    await prisma.review.create({
       data: {
-        resourceId: barberJohn.id,
-        dayOfWeek: day,
-        startTime: '12:00',
-        endTime: '13:00',
-        name: 'Lunch Break',
+        business: { connect: { id: barbershop.id } },
+        user: { connect: { id: customers[i % customers.length].id } },
+        service: { connect: { id: i % 2 === 0 ? haircutService.id : fullServicePackage.id } },
+        rating: barberReviewTexts[i].rating,
+        comment: barberReviewTexts[i].comment,
       },
     });
   }
 
-  // Schedule Exceptions (Holidays)
-  const nextMonth = new Date();
-  nextMonth.setMonth(nextMonth.getMonth() + 1);
-  nextMonth.setDate(1);
+  console.log('✅ Seeded Barbershop with bookings + reviews');
 
-  await prisma.scheduleException.create({
-    data: {
-      resourceId: barberJohn.id,
-      date: nextMonth,
-      isAvailable: false,
-      reason: 'National Holiday',
-    },
-  });
-
-  // Special hours exception
-  const specialDay = new Date();
-  specialDay.setDate(specialDay.getDate() + 14); // 2 weeks from now
-
-  await prisma.scheduleException.create({
-    data: {
-      resourceId: barberJohn.id,
-      date: specialDay,
-      isAvailable: true,
-      startTime: '10:00',
-      endTime: '14:00',
-      reason: 'Short day - Special event',
-    },
-  });
-
-  console.log('✅ Seeded complete Barbershop business with EQUIPMENT assets');
-  console.log('   - 4 services (3 with EQUIPMENT requirements, 1 consultation)');
-  console.log('   - 2 staff members');
-  console.log('   - 3 Barber Chairs (EQUIPMENT) + 1 VIP Room');
-  console.log('   - Schedules, Breaks, and Schedule Exceptions');
-
-  // ---------------------------------------------------------
-  // 10. Barbershop Bookings with EQUIPMENT assets
-  // ---------------------------------------------------------
-  const barberBookings = [];
-
-  // Booking: John + Chair 1 (today)
-  const todayBarber = new Date();
-  todayBarber.setHours(10, 0, 0, 0);
-
-  barberBookings.push({
-    startTime: todayBarber,
-    endTime: new Date(todayBarber.getTime() + 30 * 60000),
-    status: 'CONFIRMED',
-    userId: customer1.id,
-    serviceId: haircutService.id,
-    branchId: barberMainBranch.id,
-    resourceId: barberJohn.id,
-    assetId: barberChair1.id,
-    notes: 'Haircut with John - Chair 1',
-    paymentStatus: 'UNPAID',
-    paymentMethod: 'cash',
-    bookedBy: 'client',
-  });
-
-  // Booking: Tom + Chair 2 (same time - testing multiple chairs)
-  barberBookings.push({
-    startTime: todayBarber,
-    endTime: new Date(todayBarber.getTime() + 30 * 60000),
-    status: 'CONFIRMED',
-    userId: customer2.id,
-    serviceId: haircutService.id,
-    branchId: barberMainBranch.id,
-    resourceId: barberTom.id,
-    assetId: barberChair2.id,
-    notes: 'Haircut with Tom - Chair 2',
-    paymentStatus: 'UNPAID',
-    paymentMethod: 'card',
-    bookedBy: 'client',
-  });
-
-  // Booking: Full Service Package (needs ROOM + EQUIPMENT)
-  const tomorrowBarber = new Date();
-  tomorrowBarber.setDate(tomorrowBarber.getDate() + 1);
-  tomorrowBarber.setHours(14, 0, 0, 0);
-
-  barberBookings.push({
-    startTime: tomorrowBarber,
-    endTime: new Date(tomorrowBarber.getTime() + 60 * 60000),
-    status: 'CONFIRMED',
-    userId: customer1.id,
-    serviceId: fullServicePackage.id,
-    branchId: barberMainBranch.id,
-    resourceId: barberJohn.id,
-    assetId: vipRoom.id, // VIP Room for full service
-    notes: 'Full Service Package - VIP Room',
-    paymentStatus: 'UNPAID',
-    paymentMethod: 'card',
-    bookedBy: 'client',
-  });
-
-  // Booking: Style Consultation (no equipment)
-  barberBookings.push({
-    startTime: new Date(tomorrowBarber.getTime() + 2 * 60 * 60000),
-    endTime: new Date(tomorrowBarber.getTime() + 2.25 * 60 * 60000),
-    status: 'CONFIRMED',
-    userId: customer2.id,
-    serviceId: barberConsultation.id,
-    branchId: barberMainBranch.id,
-    resourceId: barberJohn.id,
-    assetId: null, // No equipment needed
-    notes: 'Free style consultation',
-    paymentStatus: 'PAID',
-    paymentMethod: 'cash',
-    bookedBy: 'client',
-  });
-
-  // Booking: Chair 3 (shared chair)
-  barberBookings.push({
-    startTime: new Date(todayBarber.getTime() + 60 * 60000),
-    endTime: new Date(todayBarber.getTime() + 90 * 60000),
-    status: 'CONFIRMED',
-    userId: customer1.id,
-    serviceId: haircutService.id,
-    branchId: barberMainBranch.id,
-    resourceId: barberTom.id,
-    assetId: barberChair3.id,
-    notes: 'Haircut - Shared Chair 3',
-    paymentStatus: 'UNPAID',
-    paymentMethod: 'cash',
-    bookedBy: 'client',
-  });
-
-  await prisma.booking.createMany({ data: barberBookings });
-  console.log('✅ Seeded 5 Barbershop bookings with EQUIPMENT assets');
-
-  // ---------------------------------------------------------
-  // 11. Third Business: FitLife Gym (STATIC mode - Classes/Sessions)
-  // ---------------------------------------------------------
+  // ═══════════════════════════════════════════════════════════════
+  // 6. BUSINESS 3: FitLife Gym (STATIC mode classes)
+  // ═══════════════════════════════════════════════════════════════
   const gym = await prisma.business.create({
     data: {
       name: 'FitLife Gym & Fitness',
       email: 'gym@bookly.com',
       description: 'Modern gym with group fitness classes',
       approved: true,
+      slug: 'fitlife-gym',
+      logo: gymLogo.id,
       openingHours: {
         mon: { start: '06:00', end: '22:00' },
         tue: { start: '06:00', end: '22:00' },
@@ -1259,7 +1119,30 @@ async function main() {
         sat: { start: '08:00', end: '20:00' },
         sun: { start: '08:00', end: '18:00' },
       },
-      settings: { create: { bookingPolicies: { autoConfirmation: true } } },
+      settings: {
+        create: {
+          bookingPolicies: {
+            autoConfirmation: true,
+            cancellationPolicy: {
+              enabled: true,
+              hoursBeforeAppointment: 4,
+            },
+            reschedulePolicy: {
+              enabled: true,
+              hoursBeforeAppointment: 4,
+            },
+          },
+          schedulingSettings: {
+            allowOverbooking: true,
+            overbookingPercentage: 10,
+          },
+          customerSettings: {
+            guestCheckout: false,
+            requireEmail: true,
+            requirePhone: true,
+          },
+        },
+      },
     },
   });
 
@@ -1274,7 +1157,6 @@ async function main() {
     },
   });
 
-  // Gym Services
   const zumbaService = await prisma.service.create({
     data: {
       name: 'Zumba Class',
@@ -1283,11 +1165,9 @@ async function main() {
       price: 15,
       color: '#FF1493',
       business: { connect: { id: gym.id } },
-      categories: { connect: { id: createdCategories[3].id } }, // Gym & Fitness
+      categories: { connect: { id: createdCategories[3].id } },
       location: 'Studio A',
-      resourceRequirements: {
-        create: [{ subType: 'ROOM', quantity: 1 }],
-      },
+      resourceRequirements: { create: [{ subType: 'ROOM', quantity: 1 }] },
     },
   });
 
@@ -1301,9 +1181,7 @@ async function main() {
       business: { connect: { id: gym.id } },
       categories: { connect: { id: createdCategories[3].id } },
       location: 'Studio B',
-      resourceRequirements: {
-        create: [{ subType: 'ROOM', quantity: 1 }],
-      },
+      resourceRequirements: { create: [{ subType: 'ROOM', quantity: 1 }] },
     },
   });
 
@@ -1317,13 +1195,10 @@ async function main() {
       business: { connect: { id: gym.id } },
       categories: { connect: { id: createdCategories[3].id } },
       location: 'Spin Studio',
-      resourceRequirements: {
-        create: [{ subType: 'ROOM', quantity: 1 }],
-      },
+      resourceRequirements: { create: [{ subType: 'ROOM', quantity: 1 }] },
     },
   });
 
-  // Gym Branch
   const gymBranch = await prisma.branch.create({
     data: {
       name: 'FitLife Downtown',
@@ -1335,62 +1210,58 @@ async function main() {
     },
   });
 
-  // STATIC MODE: Studio A (for Zumba classes - pre-defined sessions)
   const studioA = await prisma.resource.create({
     data: {
       name: 'Studio A',
       type: 'ASSET',
       subType: 'ROOM',
-      bookingMode: 'STATIC', // ← STATIC MODE
+      bookingMode: 'STATIC',
       description: 'Large fitness studio for group classes',
       color: '#FF1493',
       branch: { connect: { id: gymBranch.id } },
       services: { connect: [{ id: zumbaService.id }] },
-      maxConcurrent: 25, // Max 25 people per class
+      maxConcurrent: 25,
       isActive: true,
     },
   });
 
-  // STATIC MODE: Studio B (for Yoga - pre-defined sessions)
   const studioB = await prisma.resource.create({
     data: {
       name: 'Studio B',
       type: 'ASSET',
       subType: 'ROOM',
-      bookingMode: 'STATIC', // ← STATIC MODE
+      bookingMode: 'STATIC',
       description: 'Quiet studio for yoga and meditation',
       color: '#00CED1',
       branch: { connect: { id: gymBranch.id } },
       services: { connect: [{ id: yogaService.id }] },
-      maxConcurrent: 15, // Max 15 people
+      maxConcurrent: 15,
       isActive: true,
     },
   });
 
-  // DYNAMIC MODE: Spin Studio (flexible booking - each bike can be booked)
   const spinStudio = await prisma.resource.create({
     data: {
       name: 'Spin Studio',
       type: 'ASSET',
       subType: 'ROOM',
-      bookingMode: 'DYNAMIC', // ← DYNAMIC MODE (regular booking)
+      bookingMode: 'DYNAMIC',
       description: 'Indoor cycling room with 20 bikes',
       color: '#FF4500',
       branch: { connect: { id: gymBranch.id } },
       services: { connect: [{ id: spinService.id }] },
-      maxConcurrent: 20, // 20 bikes
+      maxConcurrent: 20,
       slotInterval: 45,
       slotDuration: 45,
       isActive: true,
     },
   });
 
-  // Gym Instructor (STATIC mode - teaches at specific class times)
-  const instructorMaria = await prisma.resource.create({
+  await prisma.resource.create({
     data: {
       name: 'Maria Instructor',
       type: 'STAFF',
-      bookingMode: 'STATIC', // ← STATIC: Only available for her scheduled classes
+      bookingMode: 'STATIC',
       title: 'Fitness Instructor',
       color: '#FF69B4',
       branch: { connect: { id: gymBranch.id } },
@@ -1399,111 +1270,135 @@ async function main() {
     },
   });
 
-  // Create SESSIONS for STATIC mode resources
-  // Zumba Class Sessions (Studio A)
-  // Monday & Wednesday 9am Zumba
-  await prisma.session.create({
+  const instructorKarim = await prisma.resource.create({
     data: {
-      name: 'Morning Zumba',
-      description: 'Start your day with energy!',
-      dayOfWeek: 1, // Monday (recurring)
-      startTime: '09:00',
-      endTime: '10:00',
-      maxParticipants: 25,
-      resourceId: studioA.id,
-      serviceId: zumbaService.id,
-      price: 15,
-      isActive: true,
-    },
-  });
-  await prisma.session.create({
-    data: {
-      name: 'Morning Zumba',
-      description: 'Start your day with energy!',
-      dayOfWeek: 3, // Wednesday (recurring)
-      startTime: '09:00',
-      endTime: '10:00',
-      maxParticipants: 25,
-      resourceId: studioA.id,
-      serviceId: zumbaService.id,
-      price: 15,
+      name: 'Karim Spin',
+      type: 'STAFF',
+      bookingMode: 'DYNAMIC',
+      title: 'Spin Instructor',
+      color: '#FF4500',
+      branch: { connect: { id: gymBranch.id } },
+      slotInterval: 45,
+      slotDuration: 45,
+      services: { connect: [{ id: spinService.id }] },
       isActive: true,
     },
   });
 
-  // Evening Zumba (Tuesday & Thursday)
-  await prisma.session.create({
-    data: {
-      name: 'Evening Zumba Party',
-      description: 'Dance away the stress!',
-      dayOfWeek: 2, // Tuesday
-      startTime: '18:00',
-      endTime: '19:00',
-      maxParticipants: 25,
-      resourceId: studioA.id,
+  for (let day = 1; day <= 6; day++) {
+    await prisma.schedule.createMany({
+      data: [
+        { resourceId: instructorKarim.id, dayOfWeek: day, startTime: '07:00', endTime: '19:00' },
+        { branchId: gymBranch.id, dayOfWeek: day, startTime: '06:00', endTime: '22:00' },
+      ],
+    });
+  }
+  await prisma.schedule.create({ data: { branchId: gymBranch.id, dayOfWeek: 0, startTime: '08:00', endTime: '18:00' } });
+
+  // Gym STATIC sessions
+  const gymSessions = await prisma.session.createManyAndReturn({
+    data: [
+      { name: 'Morning Zumba', description: 'Start your day with energy!', dayOfWeek: 1, startTime: '09:00', endTime: '10:00', maxParticipants: 25, resourceId: studioA.id, serviceId: zumbaService.id, price: 15, isActive: true },
+      { name: 'Morning Zumba', description: 'Start your day with energy!', dayOfWeek: 3, startTime: '09:00', endTime: '10:00', maxParticipants: 25, resourceId: studioA.id, serviceId: zumbaService.id, price: 15, isActive: true },
+      { name: 'Evening Zumba Party', description: 'Dance away the stress!', dayOfWeek: 2, startTime: '18:00', endTime: '19:00', maxParticipants: 25, resourceId: studioA.id, serviceId: zumbaService.id, price: 15, isActive: true },
+      { name: 'Evening Zumba Party', dayOfWeek: 4, startTime: '18:00', endTime: '19:00', maxParticipants: 25, resourceId: studioA.id, serviceId: zumbaService.id, price: 15, isActive: true },
+      { name: 'Sunrise Yoga', description: 'Peaceful morning yoga', dayOfWeek: 2, startTime: '07:00', endTime: '08:15', maxParticipants: 15, resourceId: studioB.id, serviceId: yogaService.id, price: 20, isActive: true },
+      { name: 'Sunset Yoga', description: 'Unwind after work', dayOfWeek: 4, startTime: '19:00', endTime: '20:15', maxParticipants: 15, resourceId: studioB.id, serviceId: yogaService.id, price: 20, isActive: true },
+    ],
+  });
+
+  // Gym bookings: static session bookings + spin dynamic bookings
+  const gymBookings: any[] = [];
+  for (let d = 1; d <= 10; d++) {
+    // Multiple participants per session each upcoming week
+    for (let p = 0; p < 3; p++) {
+      gymBookings.push({
+        startTime: daysFromNow(d, 9),
+        endTime: daysFromNow(d, 10),
+        status: 'CONFIRMED',
+        userId: customers[p % customers.length].id,
+        serviceId: zumbaService.id,
+        branchId: gymBranch.id,
+        resourceId: studioA.id,
+        sessionId: gymSessions[0].id,
+        assetId: null,
+        paymentStatus: 'PAID',
+        paymentMethod: 'card',
+        bookedBy: 'client',
+        notes: `Zumba slot day+${d} participant ${p + 1}`,
+      });
+    }
+    // Spin dynamic
+    gymBookings.push({
+      startTime: daysFromNow(d, 8),
+      endTime: daysFromNow(d, 8, 45),
+      status: 'CONFIRMED',
+      userId: customers[d % customers.length].id,
+      serviceId: spinService.id,
+      branchId: gymBranch.id,
+      resourceId: spinStudio.id,
+      assetId: null,
+      paymentStatus: 'PAID',
+      paymentMethod: 'card',
+      bookedBy: 'client',
+      notes: `Spin day+${d}`,
+    });
+  }
+  // Past gym bookings
+  for (let i = -15; i <= -1; i++) {
+    gymBookings.push({
+      startTime: daysFromNow(i, 9),
+      endTime: daysFromNow(i, 10),
+      status: 'COMPLETED',
+      userId: customers[Math.abs(i) % customers.length].id,
       serviceId: zumbaService.id,
-      price: 15,
-      isActive: true,
-    },
-  });
-  await prisma.session.create({
-    data: {
-      name: 'Evening Zumba Party',
-      dayOfWeek: 4, // Thursday
-      startTime: '18:00',
-      endTime: '19:00',
-      maxParticipants: 25,
+      branchId: gymBranch.id,
       resourceId: studioA.id,
-      serviceId: zumbaService.id,
-      price: 15,
-      isActive: true,
-    },
-  });
+      sessionId: gymSessions[0].id,
+      assetId: null,
+      paymentStatus: 'PAID',
+      paymentMethod: 'card',
+      bookedBy: 'client',
+    });
+  }
 
-  // Yoga Sessions (Studio B)
-  await prisma.session.create({
-    data: {
-      name: 'Sunrise Yoga',
-      description: 'Peaceful morning yoga',
-      dayOfWeek: 2, // Tuesday
-      startTime: '07:00',
-      endTime: '08:15',
-      maxParticipants: 15,
-      resourceId: studioB.id,
-      serviceId: yogaService.id,
-      price: 20,
-      isActive: true,
-    },
-  });
-  await prisma.session.create({
-    data: {
-      name: 'Sunset Yoga',
-      description: 'Unwind after work',
-      dayOfWeek: 4, // Thursday
-      startTime: '19:00',
-      endTime: '20:15',
-      maxParticipants: 15,
-      resourceId: studioB.id,
-      serviceId: yogaService.id,
-      price: 20,
-      isActive: true,
-    },
-  });
+  await prisma.booking.createMany({ data: gymBookings });
 
-  console.log('✅ Seeded FitLife Gym with STATIC mode classes');
-  console.log('   - Studio A (STATIC): Zumba classes Mon/Wed 9am, Tue/Thu 6pm');
-  console.log('   - Studio B (STATIC): Yoga sessions Tue 7am, Thu 7pm');
-  console.log('   - Spin Studio (DYNAMIC): Flexible bike booking');
+  // Gym reviews
+  const gymReviews = [
+    { rating: 5, comment: 'Maria\'s Zumba classes are the best! So energetic and fun.' },
+    { rating: 5, comment: 'The spin class with Karim is intense but amazing. Great workout!' },
+    { rating: 4, comment: 'Sunrise yoga is so peaceful. Perfect way to start the day.' },
+    { rating: 4, comment: 'Great facilities, clean studios, and professional instructors.' },
+    { rating: 3, comment: 'Good classes but the studio can get a bit crowded.' },
+    { rating: 5, comment: 'Been coming here for 3 months and loving every session!' },
+  ];
 
-  // ---------------------------------------------------------
-  // 12. Fourth Business: MediCare Clinic (STATIC mode - Doctor Slots)
-  // ---------------------------------------------------------
+  for (let i = 0; i < gymReviews.length; i++) {
+    await prisma.review.create({
+      data: {
+        business: { connect: { id: gym.id } },
+        user: { connect: { id: customers[i % customers.length].id } },
+        service: { connect: { id: i % 2 === 0 ? zumbaService.id : yogaService.id } },
+        rating: gymReviews[i].rating,
+        comment: gymReviews[i].comment,
+      },
+    });
+  }
+
+  console.log('✅ Seeded FitLife Gym with STATIC classes + bookings + reviews');
+
+  // ═══════════════════════════════════════════════════════════════
+  // 7. BUSINESS 4: MediCare Clinic (STATIC doctor slots, NO auto-confirm)
+  // ═══════════════════════════════════════════════════════════════
   const clinic = await prisma.business.create({
     data: {
       name: 'MediCare Clinic',
       email: 'clinic@bookly.com',
       description: 'Family healthcare clinic',
       approved: true,
+      slug: 'medicare-clinic',
+      logo: clinicLogo.id,
       openingHours: {
         mon: { start: '08:00', end: '18:00' },
         tue: { start: '08:00', end: '18:00' },
@@ -1513,7 +1408,20 @@ async function main() {
         sat: { start: '09:00', end: '14:00' },
         sun: null,
       },
-      settings: { create: { bookingPolicies: { autoConfirmation: false } } },
+      settings: {
+        create: {
+          bookingPolicies: {
+            autoConfirmation: false, // ← manual confirm by doctor's office
+            cancellationPolicy: { enabled: true, hoursBeforeAppointment: 12 },
+            reschedulePolicy: { enabled: true, hoursBeforeAppointment: 12 },
+          },
+          customerSettings: {
+            guestCheckout: false,
+            requireEmail: true,
+            requirePhone: true,
+          },
+        },
+      },
     },
   });
 
@@ -1528,7 +1436,6 @@ async function main() {
     },
   });
 
-  // Clinic Services
   const consultationClinic = await prisma.service.create({
     data: {
       name: 'General Consultation',
@@ -1537,7 +1444,7 @@ async function main() {
       price: 50,
       color: '#4169E1',
       business: { connect: { id: clinic.id } },
-      categories: { connect: { id: createdCategories[4].id } }, // Dental/Medical
+      categories: { connect: { id: createdCategories[4].id } },
       location: 'Consultation Room',
     },
   });
@@ -1555,7 +1462,6 @@ async function main() {
     },
   });
 
-  // Clinic Branch
   const clinicBranch = await prisma.branch.create({
     data: {
       name: 'MediCare Main',
@@ -1567,12 +1473,11 @@ async function main() {
     },
   });
 
-  // STATIC MODE: Dr. Ahmed (only available during his scheduled slots)
   const drAhmed = await prisma.resource.create({
     data: {
       name: 'Dr. Ahmed Hassan',
       type: 'STAFF',
-      bookingMode: 'STATIC', // ← STATIC: Doctor has pre-defined consultation slots
+      bookingMode: 'STATIC',
       title: 'General Practitioner',
       color: '#4169E1',
       branch: { connect: { id: clinicBranch.id } },
@@ -1581,100 +1486,107 @@ async function main() {
     },
   });
 
-  // DYNAMIC MODE: Dr. Sara (flexible scheduling within working hours)
   const drSara = await prisma.resource.create({
     data: {
       name: 'Dr. Sara Mohamed',
       type: 'STAFF',
-      bookingMode: 'DYNAMIC', // ← DYNAMIC: Regular flexible booking
+      bookingMode: 'DYNAMIC',
       title: 'Family Medicine',
       color: '#32CD32',
       branch: { connect: { id: clinicBranch.id } },
       slotInterval: 15,
-      slotDuration: null, // Uses service duration
+      slotDuration: null,
       services: { connect: [{ id: consultationClinic.id }, { id: followUp.id }] },
       isActive: true,
     },
   });
 
-  // Dr. Sara Schedule (DYNAMIC - working hours)
   for (let day = 1; day <= 5; day++) {
-    await prisma.schedule.create({
-      data: {
-        resourceId: drSara.id,
-        dayOfWeek: day,
-        startTime: '09:00',
-        endTime: '17:00',
-      },
+    await prisma.schedule.createMany({
+      data: [
+        { resourceId: drSara.id, dayOfWeek: day, startTime: '09:00', endTime: '17:00' },
+        { branchId: clinicBranch.id, dayOfWeek: day, startTime: '08:00', endTime: '18:00' },
+      ],
     });
   }
-
-  // Dr. Ahmed Sessions (STATIC - pre-defined slots)
-  // Morning Consultation Slot (Mon-Thu 9am-12pm)
-  for (let day = 1; day <= 4; day++) {
-    await prisma.session.create({
-      data: {
-        name: 'Morning Consultations',
-        description: 'General consultation slot',
-        dayOfWeek: day,
-        startTime: '09:00',
-        endTime: '12:00',
-        maxParticipants: 6, // 6 patients per 3-hour slot (30 min each)
-        resourceId: drAhmed.id,
-        serviceId: consultationClinic.id,
-        price: 50,
-        isActive: true,
-      },
-    });
-  }
-
-  // Afternoon Consultation Slot (Mon-Thu 2pm-5pm)
-  for (let day = 1; day <= 4; day++) {
-    await prisma.session.create({
-      data: {
-        name: 'Afternoon Consultations',
-        description: 'General consultation slot',
-        dayOfWeek: day,
-        startTime: '14:00',
-        endTime: '17:00',
-        maxParticipants: 6,
-        resourceId: drAhmed.id,
-        serviceId: consultationClinic.id,
-        price: 50,
-        isActive: true,
-      },
-    });
-  }
-
-  // Saturday Morning Only
-  await prisma.session.create({
-    data: {
-      name: 'Saturday Morning Clinic',
-      description: 'Weekend consultation',
-      dayOfWeek: 6,
-      startTime: '09:00',
-      endTime: '13:00',
-      maxParticipants: 8,
-      resourceId: drAhmed.id,
-      serviceId: consultationClinic.id,
-      price: 60, // Higher weekend rate
-      isActive: true,
-    },
+  await prisma.schedule.createMany({
+    data: [
+      { branchId: clinicBranch.id, dayOfWeek: 5, startTime: '08:00', endTime: '16:00' },
+      { branchId: clinicBranch.id, dayOfWeek: 6, startTime: '09:00', endTime: '14:00' },
+    ],
   });
 
-  console.log('✅ Seeded MediCare Clinic with STATIC/DYNAMIC doctors');
-  console.log('   - Dr. Ahmed (STATIC): Pre-defined consultation slots');
-  console.log('   - Dr. Sara (DYNAMIC): Flexible booking within hours');
+  // Dr. Ahmed STATIC sessions
+  for (let day = 1; day <= 4; day++) {
+    await prisma.session.createMany({
+      data: [
+        { name: 'Morning Consultations', description: 'General consultation slot', dayOfWeek: day, startTime: '09:00', endTime: '12:00', maxParticipants: 6, resourceId: drAhmed.id, serviceId: consultationClinic.id, price: 50, isActive: true },
+        { name: 'Afternoon Consultations', description: 'General consultation slot', dayOfWeek: day, startTime: '14:00', endTime: '17:00', maxParticipants: 6, resourceId: drAhmed.id, serviceId: consultationClinic.id, price: 50, isActive: true },
+      ],
+    });
+  }
+  await prisma.session.create({
+    data: { name: 'Saturday Morning Clinic', description: 'Weekend consultation', dayOfWeek: 6, startTime: '09:00', endTime: '13:00', maxParticipants: 8, resourceId: drAhmed.id, serviceId: consultationClinic.id, price: 60, isActive: true },
+  });
 
-  // ---------------------------------------------------------
-  // 13. Fifth Business: PadelZone (DYNAMIC courts)
-  // ---------------------------------------------------------
+  // Clinic bookings (upcoming – PENDING because autoConfirmation=false)
+  const clinicBookings: any[] = [];
+  for (let d = 1; d <= 8; d++) {
+    clinicBookings.push(
+      { startTime: daysFromNow(d, 9), endTime: daysFromNow(d, 9, 30), status: 'PENDING', userId: customers[d % customers.length].id, serviceId: consultationClinic.id, branchId: clinicBranch.id, resourceId: drSara.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: `Dr Sara pending day+${d}` },
+      { startTime: daysFromNow(d, 11), endTime: daysFromNow(d, 11, 30), status: 'CONFIRMED', userId: customers[(d + 1) % customers.length].id, serviceId: consultationClinic.id, branchId: clinicBranch.id, resourceId: drAhmed.id, paymentStatus: 'UNPAID', paymentMethod: 'cash', bookedBy: 'client', notes: `Dr Ahmed static day+${d}` },
+    );
+  }
+  // Past clinic
+  for (let i = -10; i <= -1; i++) {
+    clinicBookings.push({
+      startTime: daysFromNow(i, 10),
+      endTime: daysFromNow(i, 10, 30),
+      status: 'COMPLETED',
+      userId: customers[Math.abs(i) % customers.length].id,
+      serviceId: i % 2 === 0 ? consultationClinic.id : followUp.id,
+      branchId: clinicBranch.id,
+      resourceId: i % 2 === 0 ? drSara.id : drAhmed.id,
+      paymentStatus: 'PAID',
+      paymentMethod: 'cash',
+      bookedBy: 'client',
+    });
+  }
+  await prisma.booking.createMany({ data: clinicBookings });
+
+  // Clinic reviews
+  const clinicReviews = [
+    { rating: 5, comment: 'Dr. Sara is incredibly thorough and caring. Best doctor experience ever.' },
+    { rating: 4, comment: 'Dr. Ahmed is knowledgeable. A bit hard to get an appointment but worth it.' },
+    { rating: 5, comment: 'Quick follow-up visit, Dr. Sara addressed all my concerns.' },
+    { rating: 4, comment: 'Professional staff and clean clinic. Felt well taken care of.' },
+  ];
+
+  for (let i = 0; i < clinicReviews.length; i++) {
+    await prisma.review.create({
+      data: {
+        business: { connect: { id: clinic.id } },
+        user: { connect: { id: customers[i % customers.length].id } },
+        service: { connect: { id: i % 2 === 0 ? consultationClinic.id : followUp.id } },
+        rating: clinicReviews[i].rating,
+        comment: clinicReviews[i].comment,
+      },
+    });
+  }
+
+  console.log('✅ Seeded MediCare Clinic with bookings + reviews');
+
+  // ═══════════════════════════════════════════════════════════════
+  // 8. BUSINESS 5: PadelZone Sports Club (DYNAMIC courts)
+  // ═══════════════════════════════════════════════════════════════
   const padelClub = await prisma.business.create({
     data: {
       name: 'PadelZone Sports Club',
       email: 'padel@bookly.com',
       description: 'Premium padel courts',
       approved: true,
+      slug: 'padelzone',
+      logo: padelLogo.id,
       openingHours: {
         mon: { start: '07:00', end: '23:00' },
         tue: { start: '07:00', end: '23:00' },
@@ -1684,7 +1596,20 @@ async function main() {
         sat: { start: '06:00', end: '24:00' },
         sun: { start: '06:00', end: '22:00' },
       },
-      settings: { create: { bookingPolicies: { autoConfirmation: true } } },
+      settings: {
+        create: {
+          bookingPolicies: {
+            autoConfirmation: true,
+            cancellationPolicy: { enabled: true, hoursBeforeAppointment: 6 },
+            reschedulePolicy: { enabled: true, hoursBeforeAppointment: 6 },
+          },
+          schedulingSettings: {
+            allowOverbooking: false,
+            allowWalkIns: false,
+          },
+          customerSettings: { guestCheckout: true, requireEmail: true },
+        },
+      },
     },
   });
 
@@ -1699,7 +1624,6 @@ async function main() {
     },
   });
 
-  // Padel Service
   const padelService = await prisma.service.create({
     data: {
       name: 'Padel Court Booking',
@@ -1710,13 +1634,10 @@ async function main() {
       business: { connect: { id: padelClub.id } },
       categories: { connect: { id: createdCategories[3].id } },
       location: 'Courts area',
-      resourceRequirements: {
-        create: [{ subType: 'ROOM', quantity: 1 }],
-      },
+      resourceRequirements: { create: [{ subType: 'ROOM', quantity: 1 }] },
     },
   });
 
-  // Padel Branch
   const padelBranch = await prisma.branch.create({
     data: {
       name: 'PadelZone Main',
@@ -1728,89 +1649,106 @@ async function main() {
     },
   });
 
-  // DYNAMIC MODE: Padel Courts (flexible booking anytime)
-  const court1 = await prisma.resource.create({
-    data: {
-      name: 'Court 1',
-      type: 'ASSET',
-      subType: 'ROOM',
-      bookingMode: 'DYNAMIC', // ← DYNAMIC: Book any available slot
-      description: 'Indoor padel court',
-      color: '#00FF7F',
-      branch: { connect: { id: padelBranch.id } },
-      services: { connect: [{ id: padelService.id }] },
-      maxConcurrent: 1,
-      slotInterval: 30,
-      slotDuration: 90,
-      isActive: true,
-    },
-  });
+  const padelCourts: any[] = [];
+  for (let n = 1; n <= 3; n++) {
+    const court = await prisma.resource.create({
+      data: {
+        name: n < 3 ? `Court ${n}` : 'Court 3 (Outdoor)',
+        type: 'ASSET',
+        subType: 'ROOM',
+        bookingMode: 'DYNAMIC',
+        description: n < 3 ? 'Indoor padel court' : 'Outdoor padel court with lights',
+        color: n < 3 ? '#00FF7F' : '#32CD32',
+        branch: { connect: { id: padelBranch.id } },
+        services: { connect: [{ id: padelService.id }] },
+        maxConcurrent: 1,
+        slotInterval: 30,
+        slotDuration: 90,
+        isActive: true,
+      },
+    });
+    padelCourts.push(court);
+  }
 
-  const court2 = await prisma.resource.create({
-    data: {
-      name: 'Court 2',
-      type: 'ASSET',
-      subType: 'ROOM',
-      bookingMode: 'DYNAMIC',
-      description: 'Indoor padel court',
-      color: '#00FF7F',
-      branch: { connect: { id: padelBranch.id } },
-      services: { connect: [{ id: padelService.id }] },
-      maxConcurrent: 1,
-      slotInterval: 30,
-      slotDuration: 90,
-      isActive: true,
-    },
-  });
-
-  const court3 = await prisma.resource.create({
-    data: {
-      name: 'Court 3 (Outdoor)',
-      type: 'ASSET',
-      subType: 'ROOM',
-      bookingMode: 'DYNAMIC',
-      description: 'Outdoor padel court with lights',
-      color: '#32CD32',
-      branch: { connect: { id: padelBranch.id } },
-      services: { connect: [{ id: padelService.id }] },
-      maxConcurrent: 1,
-      slotInterval: 30,
-      slotDuration: 90,
-      isActive: true,
-    },
-  });
-
-  // Court Schedules (DYNAMIC - operating hours)
   for (let day = 0; day <= 6; day++) {
     const startTime = day === 0 || day === 6 ? '06:00' : '07:00';
     const endTime = day === 6 ? '24:00' : day === 0 ? '22:00' : '23:00';
-    
-    for (const court of [court1, court2, court3]) {
-      await prisma.schedule.create({
-        data: {
-          resourceId: court.id,
-          dayOfWeek: day,
-          startTime,
-          endTime,
-        },
-      });
+    for (const court of padelCourts) {
+      await prisma.schedule.create({ data: { resourceId: court.id, dayOfWeek: day, startTime, endTime } });
     }
+    await prisma.schedule.create({ data: { branchId: padelBranch.id, dayOfWeek: day, startTime, endTime } });
   }
 
-  console.log('✅ Seeded PadelZone with DYNAMIC courts');
-  console.log('   - 3 padel courts (DYNAMIC): Book any 90-min slot');
+  // Padel upcoming bookings: all 3 courts heavily booked
+  const padelBookings: any[] = [];
+  for (let d = 1; d <= 12; d++) {
+    // Morning slots – courts 1 and 2
+    padelBookings.push(
+      { startTime: daysFromNow(d, 8), endTime: daysFromNow(d, 9, 30), status: 'CONFIRMED', userId: customers[d % customers.length].id, serviceId: padelService.id, branchId: padelBranch.id, resourceId: padelCourts[0].id, assetId: null, paymentStatus: 'PAID', paymentMethod: 'card', bookedBy: 'client', notes: `Court 1 day+${d} morning` },
+      { startTime: daysFromNow(d, 8), endTime: daysFromNow(d, 9, 30), status: 'CONFIRMED', userId: customers[(d + 1) % customers.length].id, serviceId: padelService.id, branchId: padelBranch.id, resourceId: padelCourts[1].id, assetId: null, paymentStatus: 'PAID', paymentMethod: 'card', bookedBy: 'client', notes: `Court 2 day+${d} morning` },
+      // Afternoon
+      { startTime: daysFromNow(d, 17), endTime: daysFromNow(d, 18, 30), status: 'CONFIRMED', userId: customers[(d + 2) % customers.length].id, serviceId: padelService.id, branchId: padelBranch.id, resourceId: padelCourts[2].id, assetId: null, paymentStatus: 'UNPAID', paymentMethod: 'card', bookedBy: 'client', notes: `Court 3 outdoor day+${d} afternoon` },
+    );
+  }
+  // Past padel
+  for (let i = -12; i <= -1; i++) {
+    padelBookings.push({
+      startTime: daysFromNow(i, 10),
+      endTime: daysFromNow(i, 11, 30),
+      status: Math.random() > 0.1 ? 'COMPLETED' : 'CANCELLED',
+      userId: customers[Math.abs(i) % customers.length].id,
+      serviceId: padelService.id,
+      branchId: padelBranch.id,
+      resourceId: padelCourts[Math.abs(i) % 3].id,
+      paymentStatus: 'PAID',
+      paymentMethod: 'card',
+      bookedBy: 'client',
+    });
+  }
+  await prisma.booking.createMany({ data: padelBookings });
 
+  // Padel reviews
+  const padelReviews = [
+    { rating: 5, comment: 'Best padel courts in the city! Great surface and lighting.' },
+    { rating: 5, comment: 'Court 3 outdoor experience is fantastic at night with the lights on.' },
+    { rating: 4, comment: 'Easy to book online, courts are well maintained. Highly recommend.' },
+    { rating: 4, comment: 'Good value for 90 minutes. Will definitely book again.' },
+    { rating: 5, comment: 'The outdoor court is a gem! Playing padel here is a real treat.' },
+  ];
+
+  for (let i = 0; i < padelReviews.length; i++) {
+    await prisma.review.create({
+      data: {
+        business: { connect: { id: padelClub.id } },
+        user: { connect: { id: customers[i % customers.length].id } },
+        service: { connect: { id: padelService.id } },
+        rating: padelReviews[i].rating,
+        comment: padelReviews[i].comment,
+      },
+    });
+  }
+
+  console.log('✅ Seeded PadelZone with DYNAMIC courts + bookings + reviews');
+
+  // ─── Final Summary ───────────────────────────────────────────
   console.log('');
-  console.log('🎉 SEED COMPLETE - Summary:');
+  console.log('🎉 SEED COMPLETE');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  console.log('1. Luxe Spa & Wellness (DYNAMIC staff + assets)');
-  console.log('2. The Barbershop (DYNAMIC staff + EQUIPMENT)');
-  console.log('3. FitLife Gym (STATIC classes + DYNAMIC spin)');
-  console.log('4. MediCare Clinic (STATIC doctor slots + DYNAMIC doctor)');
-  console.log('5. PadelZone (DYNAMIC courts)');
+  console.log('Businesses:');
+  console.log('  1. Luxe Spa & Wellness  (spa-admin@bookly.com)');
+  console.log('     cancel: ✅ 24h | reschedule: ✅ 48h | autoConfirm: yes');
+  console.log('  2. The Barbershop       (barber-admin@bookly.com)');
+  console.log('     cancel: ❌ disabled | reschedule: ✅ 2h | autoConfirm: yes');
+  console.log('  3. FitLife Gym          (gym-admin@bookly.com)');
+  console.log('     cancel: ✅ 4h | overbooking: +10% | guestCheckout: no');
+  console.log('  4. MediCare Clinic      (clinic-admin@bookly.com)');
+  console.log('     cancel: ✅ 12h | autoConfirm: no (PENDING)');
+  console.log('  5. PadelZone            (padel-admin@bookly.com)');
+  console.log('     cancel: ✅ 6h | 3 courts fully booked');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-
-  console.log('🌱 Seed completed!');
+  console.log('Customers: jane@example.com, john@example.com,');
+  console.log('           sara@example.com, omar@example.com (all: password123)');
+  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
 }
 
 main()

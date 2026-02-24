@@ -24,6 +24,15 @@ import { Roles } from 'src/auth/helper/roles.decorator';
 export class UserReviewsController {
   constructor(private readonly reviewsService: UserReviewsService) {}
 
+  @ApiBearerAuth('jwt')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('USER')
+  @Get('my')
+  @ApiOperation({ summary: 'Get current user\'s reviews' })
+  findMyReviews(@Req() req) {
+    return this.reviewsService.findMyReviews(req.user.id);
+  }
+
   @Get()
   @ApiOperation({ summary: 'Get reviews for a business (public)' })
   @ApiQuery({ name: 'businessId', required: true })

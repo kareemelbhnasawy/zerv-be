@@ -66,4 +66,16 @@ export class UserReviewsService {
       orderBy: { createdAt: 'desc' },
     });
   }
+
+  async findMyReviews(userId: string) {
+    return this.prisma.review.findMany({
+      where: { userId },
+      include: {
+        business: {
+          select: { id: true, name: true, logo: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
 }

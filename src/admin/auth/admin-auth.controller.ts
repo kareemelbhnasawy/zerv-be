@@ -40,6 +40,11 @@ export class AdminAuthController {
     return { message: 'Account successfully verified' };
   }
 
+  @Post('resend-verification')
+  async resendVerificationCode(@Body() dto: ForgetPassDto) {
+    return this.adminService.resendVerificationCode(dto.email);
+  }
+
   @Post('forget-password')
   async forgetPass(@Body() dto: ForgetPassDto) {
     return this.adminService.forgetPass(dto);

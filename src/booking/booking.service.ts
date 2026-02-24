@@ -1267,15 +1267,93 @@ export class BookingService {
         where.status = { in: statuses as BookingStatus[] };
       }
     }
-    return this.prisma.booking.findMany({
+    const bookings = await this.prisma.booking.findMany({
       where,
       include: {
         service: true,
-        branch: true,
+        branch: { include: { business: { include: { settings: true } } } },
         resource: true,
         asset: true,
       },
       orderBy: { startTime: 'desc' },
+    });
+
+    return bookings.map((booking) => {
+      const { branch, ...rest } = booking;
+      const settings = (branch as any)?.business?.settings;
+      const bookingPolicies = (settings?.bookingPolicies as any) ?? {};
+
+      const cancellationPolicy = bookingPolicies.cancellationPolicy ?? {};
+      const reschedulePolicy = bookingPolicies.reschedulePolicy ?? {};
+
+      const now = new Date();
+      const startTime = new Date(booking.startTime);
+      const hoursUntil =
+        (startTime.getTime() - now.getTime()) / (1000 * 60 * 60);
+      const isUpcoming =
+        booking.status !== 'CANCELLED' &&
+        booking.status !== 'COMPLETED' &&
+        booking.status !== 'NO_SHOW' &&
+        startTime > now;
+
+      // canCancel: appointment must be upcoming, policy must be enabled,
+      // and we must still be outside the cancellation deadline
+      let canCancel = false;
+      let cancellationDisabled = false; // business has turned off online cancellations
+      let cancelCutoffTime: string | null = null; // ISO datetime — the last moment to cancel
+      let cancelDeadlineHours: number | null = null;
+      if (isUpcoming) {
+        if (cancellationPolicy.enabled === false) {
+          canCancel = false;
+          cancellationDisabled = true;
+        } else {
+          const deadlineHours = cancellationPolicy.hoursBeforeAppointment ?? 0;
+          cancelDeadlineHours = deadlineHours;
+          canCancel = hoursUntil >= deadlineHours;
+          if (deadlineHours > 0) {
+            // cutoff = appointment start − deadline hours
+            cancelCutoffTime = new Date(
+              startTime.getTime() - deadlineHours * 60 * 60 * 1000,
+            ).toISOString();
+          }
+        }
+      }
+
+      // canReschedule: same logic with reschedule policy
+      let canReschedule = false;
+      let rescheduleCutoffTime: string | null = null;
+      let rescheduleDeadlineHours: number | null = null;
+      if (isUpcoming) {
+        if (reschedulePolicy.enabled === false) {
+          canReschedule = false;
+        } else {
+          const deadlineHours = reschedulePolicy.hoursBeforeAppointment ?? 0;
+          rescheduleDeadlineHours = deadlineHours;
+          canReschedule = hoursUntil >= deadlineHours;
+          if (deadlineHours > 0) {
+            rescheduleCutoffTime = new Date(
+              startTime.getTime() - deadlineHours * 60 * 60 * 1000,
+            ).toISOString();
+          }
+        }
+      }
+
+      return {
+        ...rest,
+        branch: {
+          id: branch?.id,
+          name: branch?.name,
+          address: branch?.address,
+          mobile: branch?.mobile,
+        },
+        canCancel,
+        canReschedule,
+        cancellationDisabled,
+        ...(cancelDeadlineHours !== null && { cancelDeadlineHours }),
+        ...(cancelCutoffTime !== null && { cancelCutoffTime }),
+        ...(rescheduleDeadlineHours !== null && { rescheduleDeadlineHours }),
+        ...(rescheduleCutoffTime !== null && { rescheduleCutoffTime }),
+      };
     });
   }
 
