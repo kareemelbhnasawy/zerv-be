@@ -2,11 +2,28 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateStaffDto } from 'src/dto/staff/create-staff.dto';
 import { UpdateStaffDto } from 'src/dto/staff/update-staff.dto';
 import { MediaLibService } from 'src/media-lib/media-lib.service';
+
+type BookingModeStatusResponse = {
+  currentBookingMode: string;
+  pendingBookingMode: string | null;
+  effectiveDate: string;
+  latestExistingBookingEnd: string | null;
+  hasFutureBookings: boolean;
+  canApplyImmediately: boolean;
+};
+
+type BookingModeState = {
+  id: string;
+  bookingMode: string;
+  pendingBookingMode: string | null;
+  bookingModeEffectiveDate: Date | null;
+};
 
 @Injectable()
 export class StaffService {
@@ -132,6 +149,21 @@ export class StaffService {
         'Staff not found or does not belong to your business',
       );
     }
+    await this.applyPendingBookingModeTransitionForResource(existingStaff.id);
+    const refreshedStaff = (await this.prisma.resource.findUnique({
+      where: { id: existingStaff.id },
+      select: {
+        id: true,
+        bookingMode: true,
+        pendingBookingMode: true,
+        bookingModeEffectiveDate: true,
+      },
+    })) as BookingModeState | null;
+    if (!refreshedStaff) {
+      throw new NotFoundException(
+        'Staff not found or does not belong to your business',
+      );
+    }
 
     if (dto.branchId) {
       const branch = await this.prisma.branch.findFirst({
@@ -147,17 +179,24 @@ export class StaffService {
     // Handle booking mode transition
     let bookingModeData: any = {};
     let skipBookingModeInDto = false;
-    
-    const currentMode = (existingStaff as any).bookingMode;
-    const pendingMode = (existingStaff as any).pendingBookingMode;
-    const effectiveDate = (existingStaff as any).bookingModeEffectiveDate;
-    
+    const shouldReturnBookingModeStatus =
+      !!dto.bookingMode || !!options?.cancelPendingTransition;
+
+    const currentMode = refreshedStaff.bookingMode;
+    const pendingMode = refreshedStaff.pendingBookingMode;
+    const effectiveDate = refreshedStaff.bookingModeEffectiveDate;
+
     // Case 0: Frontend explicitly sends pendingBookingMode: null to cancel transition
     // Use options.cancelPendingTransition because ValidationPipe strips null values from DTO
     if (options?.cancelPendingTransition && pendingMode) {
+      this.ensurePendingTransitionIsCancelable(effectiveDate);
       // Validate no bookings in pending period before cancelling
-      await this.validateNoBookingsInPendingPeriod(existingStaff.id, pendingMode, effectiveDate);
-      
+      await this.validateNoBookingsInPendingPeriod(
+        refreshedStaff.id,
+        pendingMode,
+        effectiveDate,
+      );
+
       bookingModeData = {
         pendingBookingMode: null,
         bookingModeEffectiveDate: null,
@@ -169,9 +208,14 @@ export class StaffService {
     else if (dto.bookingMode) {
       // Case 1: Trying to change to the same mode that's already pending → cancel pending transition
       if (pendingMode && dto.bookingMode === currentMode) {
+        this.ensurePendingTransitionIsCancelable(effectiveDate);
         // Admin wants to revert to current mode, need to check for bookings in pending period
-        await this.validateNoBookingsInPendingPeriod(existingStaff.id, pendingMode, effectiveDate);
-        
+        await this.validateNoBookingsInPendingPeriod(
+          refreshedStaff.id,
+          pendingMode,
+          effectiveDate,
+        );
+
         // Safe to cancel
         bookingModeData = {
           pendingBookingMode: null,
@@ -183,12 +227,17 @@ export class StaffService {
       else if (dto.bookingMode !== currentMode) {
         // If there's already a pending transition, check for bookings in that period first
         if (pendingMode && effectiveDate) {
-          await this.validateNoBookingsInPendingPeriod(existingStaff.id, pendingMode, effectiveDate);
+          this.ensurePendingTransitionIsCancelable(effectiveDate);
+          await this.validateNoBookingsInPendingPeriod(
+            refreshedStaff.id,
+            pendingMode,
+            effectiveDate,
+          );
         }
-        
+
         // Safe to proceed with new transition
         bookingModeData = await this.handleBookingModeTransition(
-          existingStaff,
+          refreshedStaff,
           dto.bookingMode,
           dto.bookingModeEffectiveDate,
         );
@@ -201,7 +250,7 @@ export class StaffService {
     }
 
     const { id, serviceIds, bookingModeEffectiveDate, bookingMode, ...staffData } = dto;
-    return this.prisma.resource.update({
+    const updatedStaff = await this.prisma.resource.update({
       where: { id },
       data: {
         ...staffData,
@@ -221,72 +270,51 @@ export class StaffService {
         breaks: true,
       },
     });
+
+    if (shouldReturnBookingModeStatus) {
+      const latestExistingBookingEnd =
+        await this.getLatestExistingBookingEndForStaff(updatedStaff.id);
+      return this.buildBookingModeStatusResponse(
+        updatedStaff as BookingModeState,
+        latestExistingBookingEnd,
+      );
+    }
+
+    return updatedStaff;
   }
 
   /**
    * Handle booking mode transition (STATIC <-> DYNAMIC)
-   * Mode change takes effect after the last existing booking or at specified date
+   * Mode change takes effect after the latest existing booking end or at specified date
    */
   private async handleBookingModeTransition(
-    staff: any,
+    staff: BookingModeState,
     newMode: string,
     requestedEffectiveDate?: string,
   ) {
-    const currentMode = staff.bookingMode;
     const now = new Date();
-
-    // Find the last future booking for this staff
-    const lastFutureBooking = await this.prisma.booking.findFirst({
-      where: {
-        resourceId: staff.id,
-        status: { notIn: ['CANCELLED', 'COMPLETED'] },
-        startTime: { gte: now },
-      },
-      orderBy: { startTime: 'desc' },
-    });
-
-    // If switching FROM STATIC, check for future session bookings
-    let lastSessionBooking = null;
-    if (currentMode === 'STATIC') {
-      // Get sessions for this resource, then find bookings for those sessions
-      const sessions = await (this.prisma as any).session.findMany({
-        where: { resourceId: staff.id },
-        select: { id: true },
-      });
-      const sessionIds = sessions.map((s: any) => s.id);
-      
-      if (sessionIds.length > 0) {
-        lastSessionBooking = await this.prisma.booking.findFirst({
-          where: {
-            sessionId: { in: sessionIds },
-            status: { notIn: ['CANCELLED', 'COMPLETED'] },
-            startTime: { gte: now },
-          },
-          orderBy: { startTime: 'desc' },
-        });
-      }
-    }
+    const latestExistingBookingEnd =
+      await this.getLatestExistingBookingEndForStaff(staff.id);
 
     // Determine the effective date
     let effectiveDate: Date;
-    
-    const lastBookingDate = lastFutureBooking?.endTime || lastSessionBooking?.endTime;
-    
+
     if (requestedEffectiveDate) {
       const requested = new Date(requestedEffectiveDate);
+      if (Number.isNaN(requested.getTime())) {
+        throw new BadRequestException('Invalid bookingModeEffectiveDate');
+      }
       // Must be after the last booking
-      if (lastBookingDate && requested < lastBookingDate) {
+      if (latestExistingBookingEnd && requested < latestExistingBookingEnd) {
         throw new BadRequestException(
-          `Booking mode change cannot take effect before ${lastBookingDate.toISOString().split('T')[0]}. ` +
+          `Booking mode change cannot take effect before ${latestExistingBookingEnd.toISOString()}. ` +
           `There are existing bookings until that date.`,
         );
       }
       effectiveDate = requested;
-    } else if (lastBookingDate) {
-      // Default: day after last booking ends
-      effectiveDate = new Date(lastBookingDate);
-      effectiveDate.setDate(effectiveDate.getDate() + 1);
-      effectiveDate.setHours(0, 0, 0, 0);
+    } else if (latestExistingBookingEnd) {
+      // Default: immediately after latest existing booking end
+      effectiveDate = new Date(latestExistingBookingEnd);
     } else {
       // No future bookings - can change immediately
       return {
@@ -320,8 +348,11 @@ export class StaffService {
   private async validateNoBookingsInPendingPeriod(
     resourceId: string,
     pendingMode: string,
-    effectiveDate: Date,
+    effectiveDate: Date | null,
   ) {
+    if (!effectiveDate) {
+      return;
+    }
     const effectiveDateObj = new Date(effectiveDate);
     
     if (pendingMode === 'STATIC') {
@@ -374,46 +405,47 @@ export class StaffService {
    * Get staff booking mode status including pending transitions
    */
   async getBookingModeStatus(staffId: string, currentUser: any) {
-    const staff = await this.findOne(staffId, currentUser);
-    
-    const now = new Date();
-    const futureBookingsCount = await this.prisma.booking.count({
-      where: {
-        resourceId: staffId,
-        status: { notIn: ['CANCELLED', 'COMPLETED'] },
-        startTime: { gte: now },
-      },
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
     });
-
-    // Count future session bookings if STATIC
-    let futureSessionBookingsCount = 0;
-    if ((staff as any).bookingMode === 'STATIC') {
-      // Get sessions for this resource, then count bookings
-      const sessions = await (this.prisma as any).session.findMany({
-        where: { resourceId: staffId },
-        select: { id: true },
-      });
-      const sessionIds = sessions.map((s: any) => s.id);
-      
-      if (sessionIds.length > 0) {
-        futureSessionBookingsCount = await this.prisma.booking.count({
-          where: {
-            sessionId: { in: sessionIds },
-            status: { notIn: ['CANCELLED', 'COMPLETED'] },
-            startTime: { gte: now },
-          },
-        });
-      }
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
     }
 
-    return {
-      currentMode: (staff as any).bookingMode,
-      pendingMode: (staff as any).pendingBookingMode,
-      effectiveDate: (staff as any).bookingModeEffectiveDate,
-      futureBookingsCount,
-      futureSessionBookingsCount,
-      canChangeImmediately: futureBookingsCount === 0 && futureSessionBookingsCount === 0,
-    };
+    const existingStaff = await this.prisma.resource.findFirst({
+      where: {
+        id: staffId,
+        type: 'STAFF',
+        branch: { businessId: admin.businessId },
+      },
+      select: {
+        id: true,
+        bookingMode: true,
+        pendingBookingMode: true,
+        bookingModeEffectiveDate: true,
+      },
+    });
+    if (!existingStaff) {
+      throw new NotFoundException('Staff member not found');
+    }
+
+    await this.applyPendingBookingModeTransitionForResource(staffId);
+    const staff = (await this.prisma.resource.findUnique({
+      where: { id: staffId },
+      select: {
+        id: true,
+        bookingMode: true,
+        pendingBookingMode: true,
+        bookingModeEffectiveDate: true,
+      },
+    })) as BookingModeState | null;
+    if (!staff) {
+      throw new NotFoundException('Staff member not found');
+    }
+
+    const latestExistingBookingEnd =
+      await this.getLatestExistingBookingEndForStaff(staffId);
+    return this.buildBookingModeStatusResponse(staff, latestExistingBookingEnd);
   }
 
   /**
@@ -451,36 +483,59 @@ export class StaffService {
     const admin = await this.prisma.admin.findUnique({
       where: { id: currentUser.id },
     });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
 
-    const staff = await this.prisma.resource.findFirst({
+    const staff = (await this.prisma.resource.findFirst({
       where: {
         id: staffId,
         type: 'STAFF',
         branch: { businessId: admin.businessId },
       },
-    });
+      select: {
+        id: true,
+        bookingMode: true,
+        pendingBookingMode: true,
+        bookingModeEffectiveDate: true,
+      },
+    })) as BookingModeState | null;
 
     if (!staff) {
       throw new NotFoundException('Staff not found');
     }
 
-    const pendingMode = (staff as any).pendingBookingMode;
-    const effectiveDate = (staff as any).bookingModeEffectiveDate;
-
-    if (!pendingMode) {
+    if (!staff.pendingBookingMode) {
       throw new BadRequestException('No pending booking mode transition to cancel');
     }
+    this.ensurePendingTransitionIsCancelable(staff.bookingModeEffectiveDate);
 
     // Validate no bookings have been made in the pending period
-    await this.validateNoBookingsInPendingPeriod(staffId, pendingMode, effectiveDate);
+    await this.validateNoBookingsInPendingPeriod(
+      staffId,
+      staff.pendingBookingMode,
+      staff.bookingModeEffectiveDate,
+    );
 
-    return this.prisma.resource.update({
+    const updatedStaff = (await this.prisma.resource.update({
       where: { id: staffId },
       data: {
         pendingBookingMode: null,
         bookingModeEffectiveDate: null,
       },
-    });
+      select: {
+        id: true,
+        bookingMode: true,
+        pendingBookingMode: true,
+        bookingModeEffectiveDate: true,
+      },
+    })) as BookingModeState;
+    const latestExistingBookingEnd =
+      await this.getLatestExistingBookingEndForStaff(staffId);
+    return this.buildBookingModeStatusResponse(
+      updatedStaff,
+      latestExistingBookingEnd,
+    );
   }
 
   async remove(id: string, currentUser: any) {
@@ -503,6 +558,84 @@ export class StaffService {
       where: { id },
     });
     return { message: 'Staff member deleted successfully' };
+  }
+
+  private ensurePendingTransitionIsCancelable(effectiveDate: Date | null) {
+    if (effectiveDate && effectiveDate <= new Date()) {
+      throw new ConflictException(
+        'Pending booking mode transition is already effective and cannot be cancelled.',
+      );
+    }
+  }
+
+  private buildBookingModeStatusResponse(
+    resource: BookingModeState,
+    latestExistingBookingEnd: Date | null,
+  ): BookingModeStatusResponse {
+    const hasFutureBookings = !!latestExistingBookingEnd;
+    const effectiveDate =
+      resource.bookingModeEffectiveDate || latestExistingBookingEnd || new Date();
+
+    return {
+      currentBookingMode: resource.bookingMode,
+      pendingBookingMode: resource.pendingBookingMode,
+      effectiveDate: effectiveDate.toISOString(),
+      latestExistingBookingEnd: latestExistingBookingEnd
+        ? latestExistingBookingEnd.toISOString()
+        : null,
+      hasFutureBookings,
+      canApplyImmediately: !hasFutureBookings,
+    };
+  }
+
+  private maxDate(first: Date | null, second: Date | null): Date | null {
+    if (!first) {
+      return second;
+    }
+    if (!second) {
+      return first;
+    }
+    return first >= second ? first : second;
+  }
+
+  private async getLatestExistingBookingEndForStaff(
+    staffId: string,
+  ): Promise<Date | null> {
+    const now = new Date();
+    const directBooking = await this.prisma.booking.findFirst({
+      where: {
+        resourceId: staffId,
+        sessionId: null,
+        status: { notIn: ['CANCELLED', 'COMPLETED'] },
+        endTime: { gte: now },
+      },
+      orderBy: { endTime: 'desc' },
+      select: { endTime: true },
+    });
+
+    const sessions = await this.prisma.session.findMany({
+      where: { resourceId: staffId },
+      select: { id: true },
+    });
+    const sessionIds = sessions.map((session) => session.id);
+
+    let sessionBooking: { endTime: Date } | null = null;
+    if (sessionIds.length > 0) {
+      sessionBooking = await this.prisma.booking.findFirst({
+        where: {
+          sessionId: { in: sessionIds },
+          status: { notIn: ['CANCELLED', 'COMPLETED'] },
+          endTime: { gte: now },
+        },
+        orderBy: { endTime: 'desc' },
+        select: { endTime: true },
+      });
+    }
+
+    return this.maxDate(
+      directBooking?.endTime ?? null,
+      sessionBooking?.endTime ?? null,
+    );
   }
 
   /**
@@ -539,6 +672,7 @@ export class StaffService {
     const staff = await this.prisma.resource.findFirst({
       where: {
         id: staffId,
+        type: 'STAFF',
         pendingBookingMode: { not: null },
         bookingModeEffectiveDate: { lte: now },
       },

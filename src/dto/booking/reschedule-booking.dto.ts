@@ -12,9 +12,27 @@ export class RescheduleBookingDto {
 
   @ApiPropertyOptional({
     example: 'resource-uuid',
-    description: 'Optional new resource/staff member',
+    description: 'Legacy resource/staff ID alias. Prefer staffId.',
   })
   @IsString()
   @IsOptional()
   resourceId?: string;
+
+  @ApiPropertyOptional({
+    example: 'staff-uuid',
+    description:
+      'Optional new staff ID. Supports auto-assign via null/empty/"no-preference".',
+  })
+  @IsString()
+  @IsOptional()
+  staffId?: string;
+
+  @ApiPropertyOptional({
+    example: 'room-uuid',
+    description:
+      'Optional new room ID. Supports auto-assign via null/empty/"no-preference-room".',
+  })
+  @IsString()
+  @IsOptional()
+  roomId?: string;
 }

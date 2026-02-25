@@ -26,6 +26,7 @@ async function main() {
     console.log('Cleaning up existing data...');
     await prisma.review.deleteMany();
     await prisma.booking.deleteMany();
+    await prisma.waitlistEntry.deleteMany();
     await prisma.session.deleteMany();
     await prisma.serviceResourceRequirement.deleteMany();
     await prisma.resourceAssignment.deleteMany();
@@ -404,6 +405,7 @@ async function main() {
       name: 'Room A',
       type: 'ASSET',
       subType: 'ROOM',
+      bookingMode: 'DYNAMIC',
       description: 'Quiet massage room',
       color: '#3357FF',
       branch: { connect: { id: downtownBranch.id } },
@@ -419,8 +421,25 @@ async function main() {
       name: 'Room B',
       type: 'ASSET',
       subType: 'ROOM',
+      bookingMode: 'DYNAMIC',
       description: 'Facial treatment room',
       color: '#00CCFF',
+      branch: { connect: { id: downtownBranch.id } },
+      services: {
+        connect: [{ id: facialService.id }, { id: consultationService.id }],
+      },
+      isActive: true,
+    },
+  });
+
+  const roomCFixed = await prisma.resource.create({
+    data: {
+      name: 'Room C (Fixed Sessions)',
+      type: 'ASSET',
+      subType: 'ROOM',
+      bookingMode: 'STATIC',
+      description: 'Fixed-slot treatment room for session-based bookings',
+      color: '#7F8C8D',
       branch: { connect: { id: downtownBranch.id } },
       services: {
         connect: [{ id: facialService.id }, { id: consultationService.id }],
@@ -514,6 +533,7 @@ async function main() {
       name: 'VIP Suite',
       type: 'ASSET',
       subType: 'ROOM',
+      bookingMode: 'DYNAMIC',
       description: 'Exclusive VIP room',
       color: '#FFD700',
       branch: { connect: { id: zamalekBranch.id } },
@@ -533,6 +553,7 @@ async function main() {
       name: 'General Room',
       type: 'ASSET',
       subType: 'ROOM',
+      bookingMode: 'DYNAMIC',
       description: 'Standard treatment room with 2 stations',
       color: '#C0C0C0',
       branch: { connect: { id: zamalekBranch.id } },
@@ -647,6 +668,48 @@ async function main() {
   const nextWeek = daysFromNow(7, 9);
   await prisma.scheduleException.create({
     data: { resourceId: staffSarah.id, date: nextWeek, isAvailable: false, reason: 'Personal Day Off' },
+  });
+
+  // STATIC room demo sessions (fixed room mode for spa)
+  const fixedRoomSlotDate1 = daysFromNow(2, 0);
+  const fixedRoomSlotDate2 = daysFromNow(3, 0);
+  const fixedRoomSlotDate3 = daysFromNow(5, 0);
+  await prisma.session.createMany({
+    data: [
+      {
+        name: 'Room C Fixed Facial Slot',
+        description: 'Fixed slot for facial treatment',
+        date: fixedRoomSlotDate1,
+        startTime: '10:00',
+        endTime: '10:45',
+        maxParticipants: 1,
+        resourceId: roomCFixed.id,
+        serviceId: facialService.id,
+        isActive: true,
+      },
+      {
+        name: 'Room C Fixed Consultation Slot',
+        description: 'Fixed slot for consultations',
+        date: fixedRoomSlotDate2,
+        startTime: '12:00',
+        endTime: '12:30',
+        maxParticipants: 1,
+        resourceId: roomCFixed.id,
+        serviceId: consultationService.id,
+        isActive: true,
+      },
+      {
+        name: 'Room C Fixed Facial Slot (Evening)',
+        description: 'Fixed evening facial slot',
+        date: fixedRoomSlotDate3,
+        startTime: '18:00',
+        endTime: '18:45',
+        maxParticipants: 1,
+        resourceId: roomCFixed.id,
+        serviceId: facialService.id,
+        isActive: true,
+      },
+    ],
   });
 
   console.log('✅ Seeded Spa Schedules, Breaks, Assignments');

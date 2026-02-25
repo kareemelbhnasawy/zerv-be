@@ -46,7 +46,7 @@ export class AdminService {
     }
     const hashedPassword = await this.helperAuth.hashPassword(dto.password);
     const { code, expiry } = this.helperAuth.generateVerificationCode();
-    this.mailService.sendOtpEmail(dto.email, {
+    await this.mailService.sendOtpEmail(dto.email, {
       name: dto.name,
       otp: code,
       expiresIn: expiry.toLocaleTimeString('en-GB', {
@@ -109,7 +109,7 @@ export class AdminService {
         verificationTokenExpiry: expiry,
       },
     });
-    this.mailService.sendOtpEmail(email, {
+    await this.mailService.sendOtpEmail(email, {
       name: admin.name,
       otp: code,
       expiresIn: expiry.toLocaleTimeString('en-GB', {
@@ -132,7 +132,7 @@ export class AdminService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    this.mailService.sendOtpEmail(dto.email, {
+    await this.mailService.sendOtpEmail(dto.email, {
       name: user.name,
       otp: code,
       expiresIn: expiry.toLocaleTimeString('en-GB', {

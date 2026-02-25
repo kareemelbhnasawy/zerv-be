@@ -8,6 +8,7 @@ import { AdminSchedulingController } from './scheduling/admin-scheduling.control
 import { AdminBookingsController } from './bookings/admin-bookings.controller';
 import { AdminAuthController } from './auth/admin-auth.controller';
 import { AdminSettingsController } from './settings/admin-settings.controller';
+import { BusinessSettingsController } from './settings/business-settings.controller';
 import { AdminSessionsController } from './sessions/admin-sessions.controller';
 import { AdminSettingsService } from './settings/admin-settings.service';
 import { BusinessModule } from 'src/business/business.module';
@@ -27,11 +28,13 @@ import { MailModule } from 'src/mail/mail.module';
 import { MediaLibModule } from 'src/media-lib/media-lib.module';
 import { AdminDashboardController } from './dashboard/admin-dashboard.controller';
 import { AdminDashboardService } from './dashboard/admin-dashboard.service';
+import { AdminOnboardingController } from './business/admin-onboarding.controller';
 
 @Module({
   imports: [BusinessModule, AuthHelperModule, MailModule, MediaLibModule],
   controllers: [
     AdminBusinessController,
+    AdminOnboardingController,
     AdminBranchesController,
     AdminServicesController,
     AdminStaffController,
@@ -40,6 +43,7 @@ import { AdminDashboardService } from './dashboard/admin-dashboard.service';
     AdminBookingsController,
     AdminAuthController,
     AdminSettingsController,
+    BusinessSettingsController,
     AdminSessionsController,
     AdminDashboardController,
   ],

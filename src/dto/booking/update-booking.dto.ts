@@ -1,46 +1,24 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsString,
-  IsOptional,
-  IsEnum,
-  IsBoolean,
-} from 'class-validator';
-
-export enum BookingStatusEnum {
-  PENDING = 'PENDING',
-  NEEDS_CONFIRMATION = 'NEEDS_CONFIRMATION',
-  CONFIRMED = 'CONFIRMED',
-  ATTENDED = 'ATTENDED',
-  CANCELLED = 'CANCELLED',
-  COMPLETED = 'COMPLETED',
-  NO_SHOW = 'NO_SHOW',
-}
-
-export enum PaymentStatusEnum {
-  UNPAID = 'UNPAID',
-  PAID = 'PAID',
-  REFUNDED = 'REFUNDED',
-  PARTIALLY_PAID = 'PARTIALLY_PAID',
-}
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsOptional, IsBoolean, IsInt, Min } from 'class-validator';
 
 export class UpdateBookingDto {
   @ApiPropertyOptional({
-    example: 'CONFIRMED',
-    description: 'Booking status',
-    enum: BookingStatusEnum,
+    example: 'confirmed',
+    description:
+      'Booking status (supports FE values: confirmed|pending|attended|cancelled|need_confirm|no_show and DB values)',
   })
   @IsOptional()
-  @IsEnum(BookingStatusEnum)
-  status?: BookingStatusEnum;
+  @IsString()
+  status?: string;
 
   @ApiPropertyOptional({
-    example: 'PAID',
-    description: 'Payment status',
-    enum: PaymentStatusEnum,
+    example: 'paid',
+    description:
+      'Payment status (supports FE values: paid|unpaid|need_confirm and DB values)',
   })
   @IsOptional()
-  @IsEnum(PaymentStatusEnum)
-  paymentStatus?: PaymentStatusEnum;
+  @IsString()
+  paymentStatus?: string;
 
   @ApiPropertyOptional({
     example: 'TXN-123456',
@@ -51,8 +29,17 @@ export class UpdateBookingDto {
   paymentReference?: string;
 
   @ApiPropertyOptional({
-    example: 'CARD',
-    description: 'Payment method (CARD, CASH, TRANSFER, etc.)',
+    example: 'INSTA-98765',
+    description: 'Instapay reference alias (stored as paymentReference)',
+  })
+  @IsOptional()
+  @IsString()
+  instapayReference?: string;
+
+  @ApiPropertyOptional({
+    example: 'instapay',
+    description:
+      'Payment method (bank_transfer, cash_on_arrival, card_on_arrival, online_payment, instapay)',
   })
   @IsOptional()
   @IsString()
@@ -81,4 +68,13 @@ export class UpdateBookingDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({
+    example: 2,
+    description: 'Number of participants',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  partySize?: number;
 }

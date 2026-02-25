@@ -50,6 +50,46 @@ export class AdminSessionsController {
     return this.sessionService.findAll(req.user, resourceId);
   }
 
+  @Get('by-date-with-stats')
+  @ApiOperation({
+    summary: 'List sessions by date with booking stats',
+    description:
+      'Returns sessions that apply to a specific date with aggregate counts (booked, attended, no-show, pending, confirmed).',
+  })
+  @ApiQuery({
+    name: 'date',
+    required: true,
+    description: 'Target date in YYYY-MM-DD format',
+  })
+  @ApiQuery({
+    name: 'resourceId',
+    required: false,
+    description: 'Optional resource/staff filter',
+  })
+  @ApiQuery({
+    name: 'branchId',
+    required: false,
+    description: 'Optional branch filter',
+  })
+  @ApiQuery({
+    name: 'serviceId',
+    required: false,
+    description: 'Optional service filter',
+  })
+  findByDateWithStats(
+    @Query('date') date: string,
+    @Query('resourceId') resourceId: string,
+    @Query('branchId') branchId: string,
+    @Query('serviceId') serviceId: string,
+    @Req() req,
+  ) {
+    return this.sessionService.findByDateWithStats(date, req.user, {
+      resourceId,
+      branchId,
+      serviceId,
+    });
+  }
+
   @Get(':id')
   @ApiOperation({
     summary: 'Get session details',

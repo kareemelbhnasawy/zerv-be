@@ -4,11 +4,14 @@ import {
   IsOptional,
   IsNumber,
   Min,
+  Max,
   IsArray,
   ValidateNested,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ServiceResourceRequirementDto } from './service-resource-requirement.dto';
+import { ServiceVariantDto } from './service-variant.dto';
 
 export class UpdateServiceDto {
   @ApiPropertyOptional({ example: 'XXXXXXXXXXXXXX', description: 'Service ID' })
@@ -44,6 +47,34 @@ export class UpdateServiceDto {
   @IsNumber()
   @Min(0)
   price?: number;
+
+  @ApiPropertyOptional({
+    example: 'custom',
+    description: "Updated tax rate ('5'|'10'|'12'|'15'|'20'|'custom')",
+  })
+  @IsOptional()
+  @IsIn(['5', '10', '12', '15', '20', 'custom'])
+  taxRate?: string;
+
+  @ApiPropertyOptional({
+    example: 7.5,
+    description: 'Updated custom tax rate (0-100) when taxRate is custom',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  customTaxRate?: number;
+
+  @ApiPropertyOptional({
+    example: 20,
+    description: 'Updated per-service deposit percentage (0-100)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  depositPercentage?: number;
 
   @ApiPropertyOptional({
     example: 90,
@@ -99,4 +130,15 @@ export class UpdateServiceDto {
   @ValidateNested({ each: true })
   @Type(() => ServiceResourceRequirementDto)
   resourceRequirements?: ServiceResourceRequirementDto[];
+
+  @ApiPropertyOptional({
+    example: [{ name: 'Express', duration: 45, price: 80 }],
+    description: 'Updated service variants',
+    type: [ServiceVariantDto],
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ServiceVariantDto)
+  variants?: ServiceVariantDto[];
 }

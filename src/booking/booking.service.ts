@@ -2,9 +2,10 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { BookingStatus } from '@prisma/client';
+import { BookingStatus, PaymentStatus } from '@prisma/client';
 import { CreateBookingDto } from 'src/dto/booking/create-booking.dto';
 import { CreateGuestBookingDto } from 'src/dto/booking/create-guest-booking.dto';
 import { CreateAdminBookingDto } from 'src/dto/booking/create-admin-booking.dto';
@@ -52,6 +53,7 @@ export class BookingService {
       customerSettings: (settings?.customerSettings as any) || {},
       paymentSettings: (settings?.paymentSettings as any) || {},
       notificationSettings: (settings?.notificationSettings as any) || {},
+      calendarSettings: (settings?.calendarSettings as any) || {},
     };
   }
 
@@ -117,6 +119,548 @@ export class BookingService {
     }
 
     return currentMode;
+  }
+
+  private getEffectiveSessionCapacity(
+    baseCapacity: number,
+    schedulingSettings: any,
+  ): number {
+    const allowOverbooking = schedulingSettings?.allowOverbooking === true;
+    if (!allowOverbooking) {
+      return baseCapacity;
+    }
+
+    const overbookingType =
+      String(schedulingSettings?.overbookingType || 'percentage').toLowerCase() ===
+      'fixed'
+        ? 'fixed'
+        : 'percentage';
+
+    if (overbookingType === 'fixed') {
+      const fixedCount = Math.max(
+        0,
+        Math.floor(Number(schedulingSettings?.overbookingFixedCount) || 0),
+      );
+      return baseCapacity + fixedCount;
+    }
+
+    const overbookingPercentage = Math.max(
+      0,
+      Number(schedulingSettings?.overbookingPercentage) || 0,
+    );
+    return Math.ceil(baseCapacity * (1 + overbookingPercentage / 100));
+  }
+
+  private normalizeSelectionValue(value?: string | null): string | null {
+    if (value === undefined || value === null) {
+      return null;
+    }
+
+    const normalized = String(value).trim();
+    if (!normalized) {
+      return null;
+    }
+
+    const lower = normalized.toLowerCase();
+    if (
+      [
+        'no-preference',
+        'no preference',
+        'no_preference',
+        'no-preference-room',
+        'no preference room',
+        'no_preference_room',
+        'auto',
+        'automatic',
+        'null',
+      ].includes(lower)
+    ) {
+      return null;
+    }
+
+    return normalized;
+  }
+
+  private extractAssignmentPreference(input: any) {
+    const staffId = this.normalizeSelectionValue(
+      input?.staffId ?? input?.resourceId ?? null,
+    );
+    const roomId = this.normalizeSelectionValue(
+      input?.roomId ?? input?.assetId ?? null,
+    );
+
+    return { staffId, roomId };
+  }
+
+  private normalizeBookingStatusInput(
+    value?: string | null,
+  ): BookingStatus | undefined {
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+
+    const normalized = String(value).trim();
+    if (!normalized) {
+      return undefined;
+    }
+
+    const upper = normalized.toUpperCase().replace(/[\s-]+/g, '_');
+    const map: Record<string, BookingStatus> = {
+      PENDING: BookingStatus.PENDING,
+      CONFIRMED: BookingStatus.CONFIRMED,
+      ATTENDED: BookingStatus.ATTENDED,
+      CANCELLED: BookingStatus.CANCELLED,
+      NO_SHOW: BookingStatus.NO_SHOW,
+      COMPLETED: BookingStatus.COMPLETED,
+      NEED_CONFIRM: BookingStatus.NEEDS_CONFIRMATION,
+      NEED_CONFIRMATION: BookingStatus.NEEDS_CONFIRMATION,
+      NEEDS_CONFIRM: BookingStatus.NEEDS_CONFIRMATION,
+      NEEDS_CONFIRMATION: BookingStatus.NEEDS_CONFIRMATION,
+    };
+
+    const resolved = map[upper];
+    if (!resolved) {
+      throw new BadRequestException(
+        'Invalid booking status. Supported values: confirmed, pending, attended, cancelled, need_confirm, no_show',
+      );
+    }
+
+    return resolved;
+  }
+
+  private normalizePaymentStatusInput(
+    value?: string | null,
+  ): PaymentStatus | undefined {
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+
+    const normalized = String(value).trim();
+    if (!normalized) {
+      return undefined;
+    }
+
+    const upper = normalized.toUpperCase().replace(/[\s-]+/g, '_');
+    const map: Record<string, PaymentStatus> = {
+      PAID: PaymentStatus.PAID,
+      UNPAID: PaymentStatus.UNPAID,
+      REFUNDED: PaymentStatus.REFUNDED,
+      PARTIALLY_PAID: PaymentStatus.PARTIALLY_PAID,
+      NEED_CONFIRM: PaymentStatus.UNPAID,
+      NEED_CONFIRMATION: PaymentStatus.UNPAID,
+      NEEDS_CONFIRM: PaymentStatus.UNPAID,
+      NEEDS_CONFIRMATION: PaymentStatus.UNPAID,
+    };
+
+    const resolved = map[upper];
+    if (!resolved) {
+      throw new BadRequestException(
+        'Invalid payment status. Supported values: paid, unpaid, need_confirm',
+      );
+    }
+
+    return resolved;
+  }
+
+  private normalizePaymentMethodInput(value?: string | null): string | undefined {
+    if (value === undefined || value === null) {
+      return undefined;
+    }
+
+    const normalized = String(value).trim();
+    if (!normalized) {
+      return undefined;
+    }
+
+    const lower = normalized.toLowerCase().replace(/[\s-]+/g, '_');
+
+    if (['bank_transfer', 'transfer', 'bank'].includes(lower)) {
+      return 'bank_transfer';
+    }
+    if (['cash_on_arrival', 'cash'].includes(lower)) {
+      return 'cash_on_arrival';
+    }
+    if (['card_on_arrival', 'card'].includes(lower)) {
+      return 'card_on_arrival';
+    }
+    if (['online_payment', 'online', 'payment_gateway'].includes(lower)) {
+      return 'online_payment';
+    }
+    if (['instapay', 'insta_pay'].includes(lower)) {
+      return 'instapay';
+    }
+
+    return lower;
+  }
+
+  private inferStatusFromPayment(
+    paymentMethod?: string,
+    paymentStatus?: PaymentStatus,
+  ): BookingStatus | undefined {
+    if (!paymentStatus) {
+      return undefined;
+    }
+
+    const method = this.normalizePaymentMethodInput(paymentMethod || '');
+    if (paymentStatus === PaymentStatus.PAID) {
+      return BookingStatus.CONFIRMED;
+    }
+    if (method === 'instapay' && paymentStatus === PaymentStatus.UNPAID) {
+      return BookingStatus.NEEDS_CONFIRMATION;
+    }
+    if (
+      ['cash_on_arrival', 'card_on_arrival'].includes(method || '') &&
+      paymentStatus === PaymentStatus.UNPAID
+    ) {
+      return BookingStatus.PENDING;
+    }
+
+    return undefined;
+  }
+
+  private toFrontendAppointmentStatus(status?: string | null) {
+    if (!status) {
+      return null;
+    }
+
+    const upper = String(status).toUpperCase();
+    const map: Record<string, string> = {
+      PENDING: 'pending',
+      NEEDS_CONFIRMATION: 'need_confirm',
+      CONFIRMED: 'confirmed',
+      ATTENDED: 'attended',
+      COMPLETED: 'attended',
+      CANCELLED: 'cancelled',
+      NO_SHOW: 'no_show',
+    };
+
+    return map[upper] || String(status).toLowerCase();
+  }
+
+  private toFrontendPaymentMethod(method?: string | null) {
+    if (!method) {
+      return null;
+    }
+
+    return this.normalizePaymentMethodInput(method) || null;
+  }
+
+  private toFrontendPaymentStatus(
+    paymentStatus?: string | null,
+    paymentMethod?: string | null,
+    bookingStatus?: string | null,
+  ) {
+    if (!paymentStatus) {
+      return null;
+    }
+
+    const upper = String(paymentStatus).toUpperCase();
+    const method = this.toFrontendPaymentMethod(paymentMethod);
+    const status = this.toFrontendAppointmentStatus(bookingStatus);
+
+    if (upper === 'PAID') {
+      return 'paid';
+    }
+    if (upper === 'UNPAID') {
+      if (status === 'need_confirm' || method === 'instapay') {
+        return 'need_confirm';
+      }
+      return 'unpaid';
+    }
+    if (upper === 'REFUNDED') {
+      return 'unpaid';
+    }
+    if (upper === 'PARTIALLY_PAID') {
+      return 'unpaid';
+    }
+
+    return String(paymentStatus).toLowerCase();
+  }
+
+  private buildBookingReference(id: string) {
+    return `BK-${id.slice(-8).toUpperCase()}`;
+  }
+
+  private getMatchedFields(booking: any, search?: string) {
+    const term = (search || '').trim().toLowerCase();
+    if (!term) {
+      return [];
+    }
+
+    const fields = new Set<string>();
+    const bookingReference = this.buildBookingReference(booking.id);
+    const customerName =
+      booking.customerName ||
+      `${booking.user?.firstName || ''} ${booking.user?.lastName || ''}`.trim();
+
+    if (
+      booking.id?.toLowerCase().includes(term) ||
+      bookingReference.toLowerCase().includes(term)
+    ) {
+      fields.add('Ref');
+    }
+    if (customerName?.toLowerCase().includes(term)) {
+      fields.add('Name');
+    }
+    if (booking.customerPhone?.toLowerCase().includes(term)) {
+      fields.add('Phone');
+    }
+    if (
+      booking.customerEmail?.toLowerCase().includes(term) ||
+      booking.user?.email?.toLowerCase().includes(term)
+    ) {
+      fields.add('Email');
+    }
+    if (booking.resource?.name?.toLowerCase().includes(term)) {
+      fields.add('Staff');
+    }
+    if (booking.service?.name?.toLowerCase().includes(term)) {
+      fields.add('Service');
+    }
+
+    return Array.from(fields);
+  }
+
+  private enrichBookingResponse(booking: any, search?: string) {
+    const paymentMethod = this.toFrontendPaymentMethod(booking.paymentMethod);
+    const paymentReference = booking.paymentReference || null;
+    const customerName =
+      booking.customerName ||
+      `${booking.user?.firstName || ''} ${booking.user?.lastName || ''}`.trim() ||
+      null;
+
+    return {
+      ...booking,
+      bookingReference: this.buildBookingReference(booking.id),
+      appointmentStatus: this.toFrontendAppointmentStatus(booking.status),
+      paymentStatusRaw: booking.paymentStatus || null,
+      paymentStatus: this.toFrontendPaymentStatus(
+        booking.paymentStatus,
+        booking.paymentMethod,
+        booking.status,
+      ),
+      paymentMethodRaw: booking.paymentMethod || null,
+      paymentMethod,
+      paymentReference,
+      instapayReference: paymentMethod === 'instapay' ? paymentReference : null,
+      customerName,
+      customerEmail: booking.customerEmail || booking.user?.email || null,
+      customerPhone: booking.customerPhone || booking.user?.mobile || null,
+      staffId: booking.resourceId || null,
+      staffName: booking.resource?.name || null,
+      roomId: booking.assetId || null,
+      roomName: booking.asset?.name || null,
+      sessionId: booking.sessionId || null,
+      partySize: booking.partySize || 1,
+      matchedFields: this.getMatchedFields(booking, search),
+    };
+  }
+
+  private timeStringFromDate(date: Date) {
+    const h = String(date.getUTCHours()).padStart(2, '0');
+    const m = String(date.getUTCMinutes()).padStart(2, '0');
+    return `${h}:${m}`;
+  }
+
+  private async findAvailableAssetById(
+    assetId: string,
+    startTime: Date,
+    endTime: Date,
+    requiredQuantity: number = 1,
+  ) {
+    const asset = await this.prisma.resource.findUnique({
+      where: { id: assetId },
+      include: {
+        assetBookings: {
+          where: {
+            status: { notIn: [BookingStatus.CANCELLED] },
+            startTime: { lt: endTime },
+            endTime: { gt: startTime },
+          },
+        },
+      },
+    });
+
+    if (!asset || asset.type !== 'ASSET' || !asset.isActive) {
+      return null;
+    }
+
+    const currentBookings = asset.assetBookings?.length || 0;
+    const availableCapacity = asset.maxConcurrent - currentBookings;
+    if (availableCapacity < requiredQuantity) {
+      return null;
+    }
+
+    return asset;
+  }
+
+  private async findAssignedAssetForStaff(
+    staffId: string,
+    branchId: string,
+    startTime: Date,
+    endTime: Date,
+    requiredSubType?: string,
+    requiredQuantity: number = 1,
+  ) {
+    const dayOfWeek = startTime.getUTCDay();
+    const start = this.timeStringFromDate(startTime);
+    const end = this.timeStringFromDate(endTime);
+
+    const assignment = await this.prisma.resourceAssignment.findFirst({
+      where: {
+        staffId,
+        dayOfWeek,
+        startTime: { lte: start },
+        endTime: { gte: end },
+        asset: {
+          branchId,
+          ...(requiredSubType ? { subType: requiredSubType as any } : {}),
+          isActive: true,
+        },
+      },
+      include: { asset: true },
+      orderBy: { startTime: 'asc' },
+    });
+
+    if (!assignment?.asset) {
+      return null;
+    }
+
+    return this.findAvailableAssetById(
+      assignment.asset.id,
+      startTime,
+      endTime,
+      requiredQuantity,
+    );
+  }
+
+  private async resolveAssetAssignment(params: {
+    branchId: string;
+    staffId?: string | null;
+    preferredRoomId?: string | null;
+    startTime: Date;
+    endTime: Date;
+    requirements: Array<{ subType: string; quantity: number }>;
+  }) {
+    const {
+      branchId,
+      staffId,
+      preferredRoomId,
+      startTime,
+      endTime,
+      requirements,
+    } = params;
+    const primaryRequirement = requirements[0];
+
+    if (preferredRoomId) {
+      const preferred = await this.findAvailableAssetById(
+        preferredRoomId,
+        startTime,
+        endTime,
+        primaryRequirement?.quantity || 1,
+      );
+      if (!preferred || preferred.branchId !== branchId) {
+        throw new ConflictException(
+          'Selected room is not available for the requested time slot',
+        );
+      }
+      if (
+        primaryRequirement?.subType &&
+        preferred.subType !== primaryRequirement.subType
+      ) {
+        throw new BadRequestException(
+          `Selected room does not satisfy required type ${primaryRequirement.subType}`,
+        );
+      }
+      return preferred.id;
+    }
+
+    if (staffId) {
+      const assigned = await this.findAssignedAssetForStaff(
+        staffId,
+        branchId,
+        startTime,
+        endTime,
+        primaryRequirement?.subType,
+        primaryRequirement?.quantity || 1,
+      );
+      if (assigned) {
+        return assigned.id;
+      }
+    }
+
+    if (requirements.length === 0) {
+      return null;
+    }
+
+    for (const requirement of requirements) {
+      const available = await this.findAvailableAsset(
+        branchId,
+        requirement.subType,
+        startTime,
+        endTime,
+        requirement.quantity,
+      );
+      if (!available) {
+        throw new ConflictException(
+          `No available ${requirement.subType} for the requested time slot`,
+        );
+      }
+      return available.id;
+    }
+
+    return null;
+  }
+
+  private async ensureDynamicResource(resourceId: string, startDateTime: Date) {
+    const resource = await this.prisma.resource.findUnique({
+      where: { id: resourceId },
+    });
+    if (!resource) {
+      throw new NotFoundException('Resource not found');
+    }
+
+    const effectiveMode = this.getEffectiveBookingModeAtDate(
+      resource as any,
+      startDateTime,
+    );
+
+    if (effectiveMode === 'STATIC') {
+      throw new BadRequestException(
+        'This resource uses STATIC booking mode. Please select a specific session to book.',
+      );
+    }
+  }
+
+  private async resolveBookableStaffSlot(
+    serviceId: string,
+    branchId: string,
+    startDateTime: Date,
+    preferredStaffId?: string | null,
+  ) {
+    const availability = await this.getAvailability({
+      serviceId,
+      branchId,
+      date: startDateTime.toISOString().split('T')[0],
+      resourceId: preferredStaffId || undefined,
+    });
+
+    const matchingSlot = availability.find(
+      (slot) =>
+        !slot.sessionId &&
+        slot.resourceType !== 'ASSET' &&
+        new Date(slot.startTime).getTime() === startDateTime.getTime(),
+    );
+
+    if (!matchingSlot?.resourceId) {
+      throw new ConflictException(
+        preferredStaffId
+          ? 'Selected staff is not available for the requested time slot'
+          : 'No available staff for the requested time slot',
+      );
+    }
+
+    return matchingSlot.resourceId;
   }
 
   async getAvailability(dto: GetAvailabilityDto): Promise<TimeSlot[]> {
@@ -226,10 +770,21 @@ export class BookingService {
     const settings = await this.getBusinessSettings(branchId);
     const bufferTime =
       settings?.schedulingSettings?.bufferTimeBetweenBookings || 0;
-    const allowOverbooking =
-      settings?.schedulingSettings?.allowOverbooking || false;
-    const overbookingPercentage =
-      settings?.schedulingSettings?.overbookingPercentage || 0;
+    const schedulingSettings = settings?.schedulingSettings || {};
+    const businessWideExceptions = (
+      settings?.calendarSettings?.businessWideExceptions || []
+    )
+      .map((exception: any) => ({
+        ...exception,
+        date: new Date(exception.date),
+      }))
+      .filter((exception: any) => {
+        const exceptionDate = new Date(exception.date);
+        return (
+          exceptionDate >= new Date(date + 'T00:00:00.000Z') &&
+          exceptionDate <= new Date(date + 'T23:59:59.999Z')
+        );
+      });
 
     const allSlots: TimeSlot[] = [];
 
@@ -246,8 +801,7 @@ export class BookingService {
         const sessionSlots = this.getSessionSlotsForResource(
           resource as any,
           date,
-          allowOverbooking,
-          overbookingPercentage,
+          schedulingSettings,
         );
         allSlots.push(...sessionSlots);
       } else {
@@ -259,6 +813,7 @@ export class BookingService {
           dayOfWeek,
           date,
           bufferTime,
+          businessWideExceptions,
         );
         allSlots.push(...slots);
       }
@@ -294,8 +849,7 @@ export class BookingService {
   private getSessionSlotsForResource(
     resource: any,
     date: string,
-    allowOverbooking: boolean = false,
-    overbookingPercentage: number = 0,
+    schedulingSettings: any = {},
   ): TimeSlot[] {
     const slots: TimeSlot[] = [];
 
@@ -307,9 +861,10 @@ export class BookingService {
       // Check if session has capacity available (with overbooking support)
       const currentBookings = session.bookings?.length || 0;
       const baseCapacity = session.maxParticipants;
-      const effectiveCapacity = allowOverbooking
-        ? Math.ceil(baseCapacity * (1 + overbookingPercentage / 100))
-        : baseCapacity;
+      const effectiveCapacity = this.getEffectiveSessionCapacity(
+        baseCapacity,
+        schedulingSettings,
+      );
       const availableSpots = effectiveCapacity - currentBookings;
 
       if (availableSpots > 0) {
@@ -340,11 +895,17 @@ export class BookingService {
     dayOfWeek: number,
     date: string,
     bufferTimeMinutes: number = 0,
+    businessWideExceptions: any[] = [],
   ): TimeSlot[] {
-    const wholeDayException = resource.exceptions.find(
-      (e) => !e.startTime && !e.endTime && !e.isAvailable,
-    );
-    if (wholeDayException) {
+    const resourceExceptions = resource.exceptions || [];
+    const branchExceptions = branch?.exceptions || [];
+
+    const wholeDayException =
+      resourceExceptions.find((e) => !e.startTime && !e.endTime) ||
+      branchExceptions.find((e) => !e.startTime && !e.endTime) ||
+      businessWideExceptions.find((e) => !e.startTime && !e.endTime);
+
+    if (wholeDayException && !wholeDayException.isAvailable) {
       return [];
     }
 
@@ -363,9 +924,19 @@ export class BookingService {
 
     const breaks = [...resource.breaks, ...(branch?.breaks || [])];
 
-    const partialExceptions = resource.exceptions.filter(
-      (e) => e.startTime && e.endTime,
-    );
+    const findExceptionForSlot = (slotStart: string, slotEnd: string) => {
+      const overlaps = (exception: any) =>
+        exception.startTime &&
+        exception.endTime &&
+        this.timesOverlap(slotStart, slotEnd, exception.startTime, exception.endTime);
+
+      return (
+        resourceExceptions.find(overlaps) ||
+        branchExceptions.find(overlaps) ||
+        businessWideExceptions.find(overlaps) ||
+        null
+      );
+    };
 
     const slots: TimeSlot[] = [];
     const slotInterval = resource.slotInterval || 30;
@@ -391,11 +962,8 @@ export class BookingService {
           this.timesOverlap(slotStart, slotEnd, b.startTime, b.endTime),
         );
 
-        const overlapsException = partialExceptions.some(
-          (e) =>
-            !e.isAvailable &&
-            this.timesOverlap(slotStart, slotEnd, e.startTime, e.endTime),
-        );
+        const effectiveException = findExceptionForSlot(slotStart, slotEnd);
+        const overlapsException = !!effectiveException && !effectiveException.isAvailable;
 
         const overlapsBooking = this.checkBookingOverlap(
           resource,
@@ -734,8 +1302,9 @@ export class BookingService {
   }
 
   async createBooking(dto: CreateBookingDto, userId: string) {
-    const { serviceId, branchId, resourceId, startTime, notes, sessionId } =
-      dto;
+    const { serviceId, branchId, startTime, notes, sessionId } = dto;
+    const { staffId: preferredStaffId, roomId: preferredRoomId } =
+      this.extractAssignmentPreference(dto);
 
     const service = await this.prisma.service.findUnique({
       where: { id: serviceId },
@@ -767,101 +1336,38 @@ export class BookingService {
         dto.customerEmail,
         dto.customerPhone,
         settings,
+        preferredRoomId,
+        dto.partySize,
       );
     }
 
-    // DYNAMIC mode booking (existing logic)
+    if (preferredStaffId) {
+      await this.ensureDynamicResource(preferredStaffId, startDateTime);
+    }
+
+    const assignedResourceId = await this.resolveBookableStaffSlot(
+      serviceId,
+      branchId,
+      startDateTime,
+      preferredStaffId,
+    );
+
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
 
-    let assignedResourceId = resourceId;
-    if (!assignedResourceId) {
-      const availability = await this.getAvailability({
-        serviceId,
-        branchId,
-        date: startDateTime.toISOString().split('T')[0],
-      });
-
-      const matchingSlot = availability.find(
-        (slot) =>
-          new Date(slot.startTime).getTime() === startDateTime.getTime(),
-      );
-
-      if (!matchingSlot) {
-        throw new BadRequestException(
-          'No available resource for the requested time slot',
-        );
-      }
-
-      assignedResourceId = matchingSlot.resourceId;
-    } else {
-      // Check if resource is STATIC mode at the booking time - require sessionId
-      const resource = await this.prisma.resource.findUnique({
-        where: { id: resourceId },
-      });
-      
-      // Get effective mode considering pending transitions
-      const effectiveMode = this.getEffectiveBookingModeAtDate(
-        resource as any,
-        startDateTime,
-      );
-      
-      if (effectiveMode === 'STATIC') {
-        throw new BadRequestException(
-          'This resource uses STATIC booking mode. Please select a specific session to book.',
-        );
-      }
-
-      const availability = await this.getAvailability({
-        serviceId,
-        branchId,
-        date: startDateTime.toISOString().split('T')[0],
-        resourceId,
-      });
-
-      const isAvailable = availability.some(
-        (slot) =>
-          new Date(slot.startTime).getTime() === startDateTime.getTime(),
-      );
-
-      if (!isAvailable) {
-        throw new BadRequestException(
-          'The requested time slot is not available',
-        );
-      }
-    }
-
-    // Auto-assign asset based on service resource requirements
-    let assignedAssetId: string | null = null;
     const requirements = (service as any).resourceRequirements || [];
-    if (requirements.length > 0) {
-      // Find the first requirement and assign an available asset
-      for (const requirement of requirements) {
-        const availableAsset = await this.findAvailableAsset(
-          branchId,
-          requirement.subType,
-          startDateTime,
-          endDateTime,
-          requirement.quantity,
-        );
-
-        if (!availableAsset) {
-          throw new BadRequestException(
-            `No available ${requirement.subType} for the requested time slot`,
-          );
-        }
-
-        // Assign the first matching asset (for now, we support single asset assignment)
-        if (!assignedAssetId) {
-          assignedAssetId = availableAsset.id;
-        }
-      }
-    }
+    const assignedAssetId = await this.resolveAssetAssignment({
+      branchId,
+      staffId: assignedResourceId,
+      preferredRoomId,
+      startTime: startDateTime,
+      endTime: endDateTime,
+      requirements,
+    });
 
     const initialStatus = this.getInitialBookingStatus(bookingPolicies);
-
-    return this.prisma.booking.create({
+    const booking = await this.prisma.booking.create({
       data: {
         userId,
         serviceId,
@@ -875,14 +1381,18 @@ export class BookingService {
         customerName: dto.customerName,
         customerEmail: dto.customerEmail,
         customerPhone: dto.customerPhone,
+        partySize: dto.partySize || 1,
       },
       include: {
         service: true,
         branch: true,
         resource: true,
         asset: true,
+        session: true,
       },
     });
+
+    return this.enrichBookingResponse(booking);
   }
 
   /**
@@ -894,11 +1404,13 @@ export class BookingService {
     branchId: string,
     startDateTime: Date,
     notes: string | undefined,
-    userId: string,
+    userId?: string | null,
     customerName?: string,
     customerEmail?: string,
     customerPhone?: string,
     settings?: any,
+    preferredRoomId?: string | null,
+    partySize?: number,
   ) {
     // Fetch the session with its bookings
     const session = await (this.prisma as any).session.findUnique({
@@ -927,14 +1439,11 @@ export class BookingService {
 
     // Check capacity (with overbooking support)
     const currentBookings = session.bookings?.length || 0;
-    const allowOverbooking =
-      settings?.schedulingSettings?.allowOverbooking || false;
-    const overbookingPercentage =
-      settings?.schedulingSettings?.overbookingPercentage || 0;
     const baseCapacity = session.maxParticipants;
-    const effectiveCapacity = allowOverbooking
-      ? Math.ceil(baseCapacity * (1 + overbookingPercentage / 100))
-      : baseCapacity;
+    const effectiveCapacity = this.getEffectiveSessionCapacity(
+      baseCapacity,
+      settings?.schedulingSettings || {},
+    );
 
     if (currentBookings >= effectiveCapacity) {
       throw new BadRequestException(
@@ -947,17 +1456,35 @@ export class BookingService {
     const sessionStartTime = new Date(`${dateStr}T${session.startTime}:00.000Z`);
     const sessionEndTime = new Date(`${dateStr}T${session.endTime}:00.000Z`);
 
-    // Use session's service if not specified, or validate provided service matches
+    // Use session's service if not specified
     const finalServiceId = session.serviceId || serviceId;
+    const finalService = await this.prisma.service.findUnique({
+      where: { id: finalServiceId },
+      include: { resourceRequirements: true },
+    });
+    if (!finalService) {
+      throw new NotFoundException('Service not found for the selected session');
+    }
+
+    const assignedAssetId = await this.resolveAssetAssignment({
+      branchId,
+      staffId: session.resourceId,
+      preferredRoomId,
+      startTime: sessionStartTime,
+      endTime: sessionEndTime,
+      requirements: (finalService as any).resourceRequirements || [],
+    });
+
     const bookingPolicies = settings?.bookingPolicies || {};
     const initialStatus = this.getInitialBookingStatus(bookingPolicies);
 
-    return this.prisma.booking.create({
+    const booking = await this.prisma.booking.create({
       data: {
         userId,
         serviceId: finalServiceId,
         branchId,
         resourceId: session.resourceId,
+        assetId: assignedAssetId,
         sessionId: session.id,
         startTime: sessionStartTime,
         endTime: sessionEndTime,
@@ -966,14 +1493,18 @@ export class BookingService {
         customerName,
         customerEmail,
         customerPhone,
+        partySize: partySize || 1,
       } as any,
       include: {
         service: true,
         branch: true,
         resource: true,
+        asset: true,
         session: true,
       } as any,
     });
+
+    return this.enrichBookingResponse(booking);
   }
 
   // --- Guest Booking ---
@@ -981,13 +1512,14 @@ export class BookingService {
     const {
       serviceId,
       branchId,
-      resourceId,
       startTime,
       notes,
       customerName,
       customerEmail,
       customerPhone,
     } = dto;
+    const { staffId: preferredStaffId, roomId: preferredRoomId } =
+      this.extractAssignmentPreference(dto);
 
     // Fetch and enforce business settings
     const settings = await this.getBusinessSettings(branchId);
@@ -1033,97 +1565,39 @@ export class BookingService {
         customerEmail,
         customerPhone,
         settings,
+        preferredRoomId,
+        dto.partySize,
       );
     }
+
+    if (preferredStaffId) {
+      await this.ensureDynamicResource(preferredStaffId, startDateTime);
+    }
+
+    const assignedResourceId = await this.resolveBookableStaffSlot(
+      serviceId,
+      branchId,
+      startDateTime,
+      preferredStaffId,
+    );
 
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
 
-    let assignedResourceId = resourceId;
-    if (!assignedResourceId) {
-      const availability = await this.getAvailability({
-        serviceId,
-        branchId,
-        date: startDateTime.toISOString().split('T')[0],
-      });
-      const matchingSlot = availability.find(
-        (slot) =>
-          new Date(slot.startTime).getTime() === startDateTime.getTime(),
-      );
-      if (!matchingSlot)
-        throw new BadRequestException(
-          'No available resource for the requested time slot',
-        );
-      assignedResourceId = matchingSlot.resourceId;
-    } else {
-      // Check if resource is STATIC mode at the booking time - require sessionId
-      const resource = await this.prisma.resource.findUnique({
-        where: { id: resourceId },
-      });
-      
-      // Get effective mode considering pending transitions
-      const effectiveMode = this.getEffectiveBookingModeAtDate(
-        resource as any,
-        startDateTime,
-      );
-      
-      if (effectiveMode === 'STATIC') {
-        throw new BadRequestException(
-          'This resource uses STATIC booking mode. Please select a specific session to book.',
-        );
-      }
-
-      const availability = await this.getAvailability({
-        serviceId,
-        branchId,
-        date: startDateTime.toISOString().split('T')[0],
-        resourceId,
-      });
-      const isAvailable = availability.some(
-        (slot) =>
-          new Date(slot.startTime).getTime() === startDateTime.getTime(),
-      );
-      if (!isAvailable) {
-        const reason = await this.checkAvailabilityDetails(
-          serviceId,
-          branchId,
-          resourceId,
-          startDateTime,
-          endDateTime,
-        );
-        throw new BadRequestException(reason);
-      }
-    }
-
-    // Auto-assign asset based on service resource requirements
-    let assignedAssetId: string | null = null;
     const requirements = (service as any).resourceRequirements || [];
-    if (requirements.length > 0) {
-      for (const requirement of requirements) {
-        const availableAsset = await this.findAvailableAsset(
-          branchId,
-          requirement.subType,
-          startDateTime,
-          endDateTime,
-          requirement.quantity,
-        );
-
-        if (!availableAsset) {
-          throw new BadRequestException(
-            `No available ${requirement.subType} for the requested time slot`,
-          );
-        }
-
-        if (!assignedAssetId) {
-          assignedAssetId = availableAsset.id;
-        }
-      }
-    }
+    const assignedAssetId = await this.resolveAssetAssignment({
+      branchId,
+      staffId: assignedResourceId,
+      preferredRoomId,
+      startTime: startDateTime,
+      endTime: endDateTime,
+      requirements,
+    });
 
     const initialStatus = this.getInitialBookingStatus(bookingPolicies);
 
-    return this.prisma.booking.create({
+    const booking = await this.prisma.booking.create({
       data: {
         serviceId,
         branchId,
@@ -1137,9 +1611,18 @@ export class BookingService {
         customerEmail,
         customerPhone,
         bookedBy: 'guest',
+        partySize: dto.partySize || 1,
       },
-      include: { service: true, branch: true, resource: true, asset: true },
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        asset: true,
+        session: true,
+      },
     });
+
+    return this.enrichBookingResponse(booking);
   }
 
   // --- Reschedule Booking ---
@@ -1204,49 +1687,31 @@ export class BookingService {
     const newEnd = new Date(
       newStart.getTime() + booking.service.duration * 60000,
     );
-    const newResourceId = dto.resourceId || booking.resourceId;
-
-    // Validate availability
-    const availability = await this.getAvailability({
-      serviceId: booking.serviceId,
-      branchId: booking.branchId,
-      date: newStart.toISOString().split('T')[0],
-      resourceId: newResourceId || undefined,
-    });
-
-    const isAvailable = availability.some(
-      (slot) => new Date(slot.startTime).getTime() === newStart.getTime(),
-    );
-    if (!isAvailable)
-      throw new BadRequestException('The requested time slot is not available');
-
-    // Re-assign asset for the new time slot if service has resource requirements
-    let newAssetId: string | null = booking.assetId;
-    const requirements = (booking.service as any).resourceRequirements || [];
-    if (requirements.length > 0) {
-      newAssetId = null;
-      for (const requirement of requirements) {
-        const availableAsset = await this.findAvailableAsset(
-          booking.branchId,
-          requirement.subType,
-          newStart,
-          newEnd,
-          requirement.quantity,
-        );
-
-        if (!availableAsset) {
-          throw new BadRequestException(
-            `No available ${requirement.subType} for the new time slot`,
-          );
-        }
-
-        if (!newAssetId) {
-          newAssetId = availableAsset.id;
-        }
-      }
+    const { staffId: preferredStaffId, roomId: preferredRoomId } =
+      this.extractAssignmentPreference(dto);
+    if (preferredStaffId) {
+      await this.ensureDynamicResource(preferredStaffId, newStart);
     }
 
-    return this.prisma.booking.update({
+    const newResourceId = await this.resolveBookableStaffSlot(
+      booking.serviceId,
+      booking.branchId,
+      newStart,
+      preferredStaffId,
+    );
+
+    let newAssetId: string | null = booking.assetId;
+    const requirements = (booking.service as any).resourceRequirements || [];
+    newAssetId = await this.resolveAssetAssignment({
+      branchId: booking.branchId,
+      staffId: newResourceId,
+      preferredRoomId,
+      startTime: newStart,
+      endTime: newEnd,
+      requirements,
+    });
+
+    const updated = await this.prisma.booking.update({
       where: { id: bookingId },
       data: {
         startTime: newStart,
@@ -1254,8 +1719,25 @@ export class BookingService {
         resourceId: newResourceId,
         assetId: newAssetId,
       },
-      include: { service: true, branch: true, resource: true, asset: true },
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        asset: true,
+        session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
+      },
     });
+
+    return this.enrichBookingResponse(updated);
   }
 
   // --- User Bookings (with optional status filter) ---
@@ -1412,7 +1894,9 @@ export class BookingService {
       fromDate?: string;
       toDate?: string;
       staffId?: string;
+      branchId?: string;
       status?: string;
+      search?: string;
       page?: number;
       pageSize?: number;
       sortBy?: string;
@@ -1427,12 +1911,25 @@ export class BookingService {
       branch: { businessId: admin.businessId },
     };
 
-    if (filters?.staffId) {
-      where.resourceId = filters.staffId;
+    if (filters?.branchId) {
+      where.branchId = filters.branchId;
+    }
+
+    const normalizedStaffFilter = this.normalizeSelectionValue(filters?.staffId);
+    if (normalizedStaffFilter) {
+      where.resourceId = normalizedStaffFilter;
     }
 
     if (filters?.status) {
-      where.status = filters.status;
+      const statuses = filters.status
+        .split(',')
+        .map((status) => this.normalizeBookingStatusInput(status))
+        .filter(Boolean);
+      if (statuses.length === 1) {
+        where.status = statuses[0];
+      } else if (statuses.length > 1) {
+        where.status = { in: statuses };
+      }
     }
 
     // Date range takes priority over single date
@@ -1451,10 +1948,36 @@ export class BookingService {
     }
 
     // Pagination
-    const page = filters?.page || 1;
-    const pageSize = filters?.pageSize || 50;
-    const sortBy = filters?.sortBy || 'startTime';
-    const sortOrder = filters?.sortOrder || 'desc';
+    const page = filters?.page && filters.page > 0 ? filters.page : 1;
+    const pageSize =
+      filters?.pageSize && filters.pageSize > 0
+        ? Math.min(filters.pageSize, 1000)
+        : 50;
+
+    const allowedSortFields = ['startTime', 'createdAt', 'updatedAt', 'status'];
+    const sortBy = allowedSortFields.includes(filters?.sortBy || '')
+      ? (filters.sortBy as string)
+      : 'startTime';
+    const sortOrder =
+      (filters?.sortOrder || 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc';
+
+    const search = (filters?.search || '').trim();
+    if (search) {
+      const idTerm = search.toLowerCase().startsWith('bk-')
+        ? search.slice(3)
+        : search;
+
+      where.OR = [
+        { id: { contains: idTerm, mode: 'insensitive' } },
+        { customerName: { contains: search, mode: 'insensitive' } },
+        { customerPhone: { contains: search, mode: 'insensitive' } },
+        { customerEmail: { contains: search, mode: 'insensitive' } },
+        { resource: { name: { contains: search, mode: 'insensitive' } } },
+        { service: { name: { contains: search, mode: 'insensitive' } } },
+        { user: { firstName: { contains: search, mode: 'insensitive' } } },
+        { user: { lastName: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
 
     const [data, total] = await Promise.all([
       this.prisma.booking.findMany({
@@ -1464,6 +1987,7 @@ export class BookingService {
           branch: true,
           resource: true,
           asset: true,
+          session: true,
           user: {
             select: {
               id: true,
@@ -1481,7 +2005,19 @@ export class BookingService {
       this.prisma.booking.count({ where }),
     ]);
 
-    return { data, total, page, pageSize };
+    const mapped = data.map((booking) =>
+      this.enrichBookingResponse(booking, search || undefined),
+    );
+
+    return {
+      data: mapped,
+      total,
+      page,
+      pageSize,
+      hasNext: page * pageSize < total,
+      sortBy,
+      sortOrder,
+    };
   }
 
   async updateBookingStatus(
@@ -1504,10 +2040,29 @@ export class BookingService {
       throw new NotFoundException('Booking not found');
     }
 
-    return this.prisma.booking.update({
+    const normalizedStatus = this.normalizeBookingStatusInput(status);
+    const updated = await this.prisma.booking.update({
       where: { id: bookingId },
-      data: { status: status as any },
+      data: { status: normalizedStatus as any },
+      include: {
+        service: true,
+        resource: true,
+        asset: true,
+        session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
+        branch: true,
+      },
     });
+
+    return this.enrichBookingResponse(updated);
   }
 
   // --- Admin Update Booking Details ---
@@ -1528,7 +2083,15 @@ export class BookingService {
       include: {
         service: true,
         resource: true,
-        user: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         branch: true,
       },
     });
@@ -1537,24 +2100,68 @@ export class BookingService {
       throw new NotFoundException('Booking not found');
     }
 
-    return this.prisma.booking.update({
+    const normalizedStatus = this.normalizeBookingStatusInput(dto.status);
+    const normalizedPaymentStatus = this.normalizePaymentStatusInput(
+      dto.paymentStatus,
+    );
+    const requestedNeedConfirm =
+      (dto.paymentStatus || '').toLowerCase().includes('need_confirm') ||
+      (dto.paymentStatus || '').toLowerCase().includes('need-confirm');
+    const paymentMethod = this.normalizePaymentMethodInput(dto.paymentMethod);
+    const paymentReference = dto.instapayReference || dto.paymentReference;
+    const inferredStatus = this.inferStatusFromPayment(
+      paymentMethod,
+      normalizedPaymentStatus,
+    );
+
+    const updateData: any = {
+      isStarred: dto.isStarred,
+      businessNotes: dto.businessNotes,
+      notes: dto.notes,
+    };
+
+    if (normalizedStatus) {
+      updateData.status = normalizedStatus;
+    } else if (requestedNeedConfirm) {
+      updateData.status = BookingStatus.NEEDS_CONFIRMATION;
+    } else if (inferredStatus) {
+      updateData.status = inferredStatus;
+    }
+    if (normalizedPaymentStatus) {
+      updateData.paymentStatus = normalizedPaymentStatus;
+    }
+    if (paymentReference !== undefined) {
+      updateData.paymentReference = paymentReference;
+    }
+    if (paymentMethod !== undefined) {
+      updateData.paymentMethod = paymentMethod;
+    }
+    if (dto.partySize !== undefined) {
+      updateData.partySize = dto.partySize;
+    }
+
+    const updated = await this.prisma.booking.update({
       where: { id: bookingId },
-      data: {
-        status: dto.status as any,
-        paymentStatus: dto.paymentStatus as any,
-        paymentReference: dto.paymentReference,
-        paymentMethod: dto.paymentMethod,
-        isStarred: dto.isStarred,
-        businessNotes: dto.businessNotes,
-        notes: dto.notes,
-      },
+      data: updateData,
       include: {
         service: true,
         resource: true,
-        user: true,
+        asset: true,
+        session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         branch: true,
       },
     });
+
+    return this.enrichBookingResponse(updated);
   }
 
   // --- Get Single Booking Details (Admin) ---
@@ -1573,7 +2180,15 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
-        user: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         branch: true,
       },
     });
@@ -1582,7 +2197,7 @@ export class BookingService {
       throw new NotFoundException('Booking not found');
     }
 
-    return booking;
+    return this.enrichBookingResponse(booking);
   }
 
   // --- Admin Delete Booking ---
@@ -1614,15 +2229,16 @@ export class BookingService {
     const {
       serviceId,
       branchId,
-      resourceId,
       startTime,
       notes,
       customerName,
       customerEmail,
       customerPhone,
       userId,
-      status,
     } = dto;
+    const sessionId = (dto as any).sessionId;
+    const { staffId: preferredStaffId, roomId: preferredRoomId } =
+      this.extractAssignmentPreference(dto);
 
     const service = await this.prisma.service.findUnique({
       where: { id: serviceId },
@@ -1631,73 +2247,126 @@ export class BookingService {
     if (!service) throw new NotFoundException('Service not found');
 
     const startDateTime = new Date(startTime);
+
+    if (sessionId) {
+      const settings = await this.getBusinessSettings(branchId);
+      const created = await this.createStaticModeBooking(
+        sessionId,
+        serviceId,
+        branchId,
+        startDateTime,
+        notes,
+        userId || null,
+        customerName,
+        customerEmail,
+        customerPhone,
+        settings,
+        preferredRoomId,
+        dto.partySize,
+      );
+
+      if (
+        dto.status !== undefined ||
+        dto.paymentStatus !== undefined ||
+        dto.paymentMethod !== undefined ||
+        dto.paymentReference !== undefined ||
+        dto.instapayReference !== undefined
+      ) {
+        const normalizedPaymentStatus = this.normalizePaymentStatusInput(
+          dto.paymentStatus,
+        );
+        const requestedNeedConfirm =
+          (dto.paymentStatus || '').toLowerCase().includes('need_confirm') ||
+          (dto.paymentStatus || '').toLowerCase().includes('need-confirm');
+        const paymentMethod = this.normalizePaymentMethodInput(dto.paymentMethod);
+        const paymentReference = dto.instapayReference || dto.paymentReference;
+        const normalizedStatus = this.normalizeBookingStatusInput(dto.status);
+        const inferredStatus = this.inferStatusFromPayment(
+          paymentMethod,
+          normalizedPaymentStatus,
+        );
+        const finalStatus =
+          normalizedStatus ||
+          (requestedNeedConfirm ? BookingStatus.NEEDS_CONFIRMATION : undefined) ||
+          inferredStatus ||
+          created.status;
+
+        const updated = await this.prisma.booking.update({
+          where: { id: created.id },
+          data: {
+            status: finalStatus as any,
+            paymentStatus: normalizedPaymentStatus as any,
+            paymentMethod,
+            paymentReference,
+          },
+          include: {
+            service: true,
+            branch: true,
+            resource: true,
+            asset: true,
+            session: true,
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                mobile: true,
+              },
+            },
+          },
+        });
+        return this.enrichBookingResponse(updated);
+      }
+
+      return created;
+    }
+
+    if (preferredStaffId) {
+      await this.ensureDynamicResource(preferredStaffId, startDateTime);
+    }
+
+    const assignedResourceId = await this.resolveBookableStaffSlot(
+      serviceId,
+      branchId,
+      startDateTime,
+      preferredStaffId,
+    );
+
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
 
-    let assignedResourceId = resourceId;
-    // Auto-assign if not provided
-    if (!assignedResourceId) {
-      const availability = await this.getAvailability({
-        serviceId,
-        branchId,
-        date: startDateTime.toISOString().split('T')[0],
-      });
-      const matchingSlot = availability.find(
-        (slot) =>
-          new Date(slot.startTime).getTime() === startDateTime.getTime(),
-      );
-      if (!matchingSlot) {
-        throw new BadRequestException(
-          'No available resource for the requested time slot',
-        );
-      }
-      assignedResourceId = matchingSlot.resourceId;
-    } else {
-      // Verify availability for specific resource
-      const availability = await this.getAvailability({
-        serviceId,
-        branchId,
-        date: startDateTime.toISOString().split('T')[0],
-        resourceId,
-      });
-      const isAvailable = availability.some(
-        (slot) =>
-          new Date(slot.startTime).getTime() === startDateTime.getTime(),
-      );
-      if (!isAvailable) {
-        throw new BadRequestException(
-          'The requested time slot is not available',
-        );
-      }
-    }
-
-    // Auto-assign asset based on service resource requirements
-    let assignedAssetId: string | null = null;
     const requirements = (service as any).resourceRequirements || [];
-    if (requirements.length > 0) {
-      for (const requirement of requirements) {
-        const availableAsset = await this.findAvailableAsset(
-          branchId,
-          requirement.subType,
-          startDateTime,
-          endDateTime,
-          requirement.quantity,
-        );
+    const assignedAssetId = await this.resolveAssetAssignment({
+      branchId,
+      staffId: assignedResourceId,
+      preferredRoomId,
+      startTime: startDateTime,
+      endTime: endDateTime,
+      requirements,
+    });
 
-        if (!availableAsset) {
-          throw new BadRequestException(
-            `No available ${requirement.subType} for the requested time slot`,
-          );
-        }
+    const normalizedPaymentStatus = this.normalizePaymentStatusInput(
+      dto.paymentStatus,
+    );
+    const requestedNeedConfirm =
+      (dto.paymentStatus || '').toLowerCase().includes('need_confirm') ||
+      (dto.paymentStatus || '').toLowerCase().includes('need-confirm');
+    const paymentMethod = this.normalizePaymentMethodInput(dto.paymentMethod);
+    const paymentReference = dto.instapayReference || dto.paymentReference;
+    const normalizedStatus = this.normalizeBookingStatusInput(dto.status);
+    const inferredStatus = this.inferStatusFromPayment(
+      paymentMethod,
+      normalizedPaymentStatus,
+    );
+    const finalStatus =
+      normalizedStatus ||
+      (requestedNeedConfirm ? BookingStatus.NEEDS_CONFIRMATION : undefined) ||
+      inferredStatus ||
+      BookingStatus.CONFIRMED;
 
-        if (!assignedAssetId) {
-          assignedAssetId = availableAsset.id;
-        }
-      }
-    }
-
-    return this.prisma.booking.create({
+    const created = await this.prisma.booking.create({
       data: {
         userId: userId || undefined,
         serviceId,
@@ -1707,13 +2376,34 @@ export class BookingService {
         startTime: startDateTime,
         endTime: endDateTime,
         notes,
-        status: (status as any) || 'CONFIRMED',
+        status: finalStatus,
+        paymentStatus: normalizedPaymentStatus,
+        paymentMethod,
+        paymentReference,
         customerName,
         customerEmail,
         customerPhone,
         bookedBy: 'admin',
+        partySize: dto.partySize || 1,
       },
-      include: { service: true, branch: true, resource: true, asset: true },
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        asset: true,
+        session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
+      },
     });
+
+    return this.enrichBookingResponse(created);
   }
 }

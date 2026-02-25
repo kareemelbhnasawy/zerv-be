@@ -91,11 +91,20 @@ export class AdminSchedulingController {
   @Get('exceptions')
   @ApiQuery({ name: 'resourceId', required: false })
   @ApiQuery({ name: 'branchId', required: false })
+  @ApiQuery({
+    name: 'includeBusinessWide',
+    required: false,
+    description: 'Set to false to exclude business-wide holiday exceptions',
+  })
   getExceptions(
+    @Req() req,
     @Query('resourceId') resourceId?: string,
     @Query('branchId') branchId?: string,
+    @Query('includeBusinessWide') includeBusinessWide?: string,
   ) {
-    return this.schedulingService.getExceptions(resourceId, branchId);
+    return this.schedulingService.getExceptions(resourceId, branchId, req.user, {
+      includeBusinessWide: includeBusinessWide !== 'false',
+    });
   }
 
   @Delete('exceptions/:id')

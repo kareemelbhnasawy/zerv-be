@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsEmail, IsOptional, IsNotEmpty } from 'class-validator';
+import {
+  IsString,
+  IsEmail,
+  IsOptional,
+  IsNotEmpty,
+  IsInt,
+  Min,
+} from 'class-validator';
 
 export class CreateGuestBookingDto {
   @ApiProperty({ example: 'service-uuid' })
@@ -12,10 +19,31 @@ export class CreateGuestBookingDto {
   @IsNotEmpty()
   branchId: string;
 
-  @ApiPropertyOptional({ example: 'resource-uuid' })
+  @ApiPropertyOptional({
+    example: 'resource-uuid',
+    description: 'Legacy resource/staff ID alias. Prefer staffId.',
+  })
   @IsString()
   @IsOptional()
   resourceId?: string;
+
+  @ApiPropertyOptional({
+    example: 'staff-uuid',
+    description:
+      'Preferred staff ID. Supports auto-assign via null/empty/"no-preference".',
+  })
+  @IsString()
+  @IsOptional()
+  staffId?: string;
+
+  @ApiPropertyOptional({
+    example: 'room-uuid',
+    description:
+      'Preferred room/asset ID. Supports auto-assign via null/empty/"no-preference-room".',
+  })
+  @IsString()
+  @IsOptional()
+  roomId?: string;
 
   @ApiPropertyOptional({
     example: 'session-uuid',
@@ -50,4 +78,13 @@ export class CreateGuestBookingDto {
   @IsString()
   @IsOptional()
   customerPhone?: string;
+
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'Number of participants for this booking',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  partySize?: number;
 }

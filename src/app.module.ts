@@ -11,6 +11,7 @@ import { CommissionsModule } from './commissions/commissions.module';
 import { AdminReviewsModule } from './admin/reviews/admin-reviews.module';
 import { ResourceAssignmentModule } from './scheduling/assignments/resource-assignment.module';
 import { NotificationModule } from './notification/notification.module';
+import { WaitlistModule } from './waitlist/waitlist.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { NotificationModule } from './notification/notification.module';
     AdminReviewsModule,
     ResourceAssignmentModule,
     NotificationModule,
+    WaitlistModule,
   ],
 })
 export class AppModule {}

@@ -55,7 +55,8 @@ export class CreateScheduleExceptionDto {
 
   @ApiProperty({
     example: 'resource-uuid',
-    description: 'Resource ID (staff or asset) - branchId will be derived from resource',
+    description:
+      'Resource ID (staff or asset). If set, this creates a resource-level exception.',
     required: false,
   })
   @IsOptional()
@@ -64,7 +65,8 @@ export class CreateScheduleExceptionDto {
 
   @ApiProperty({
     example: 'branch-uuid',
-    description: 'Branch ID (only needed for branch-level exception, not required if resourceId is provided)',
+    description:
+      'Branch ID for branch-level exception. If both resourceId and branchId are omitted, a business-wide holiday exception is created.',
     required: false,
   })
   @IsOptional()

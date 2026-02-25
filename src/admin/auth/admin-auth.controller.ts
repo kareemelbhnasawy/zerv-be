@@ -36,8 +36,9 @@ export class AdminAuthController {
 
   @Post('verify')
   async verifyAccount(@Body() dto: VerifyAccountDto) {
-    this.adminService.verifyAccount(dto.email, dto.code);
-    return { message: 'Account successfully verified' };
+    const res = await this.adminService.verifyAccount(dto.email, dto.code);
+    if (res?.verified) return { message: 'Account successfully verified' };
+    return res;
   }
 
   @Post('resend-verification')

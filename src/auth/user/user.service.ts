@@ -37,7 +37,7 @@ export class UserService {
   async register(dto: CreateUserDto) {
     const { code, expiry } = this.helperAuth.generateVerificationCode();
     const hashedPassword = await this.helperAuth.hashPassword(dto.password);
-    this.mailService.sendOtpEmail(dto.email, {
+    await this.mailService.sendOtpEmail(dto.email, {
       name: `${dto.firstName} ${dto.lastName}`,
       otp: code,
       expiresIn: expiry.toLocaleTimeString('en-GB', {
@@ -70,7 +70,7 @@ export class UserService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    this.mailService.sendOtpEmail(dto.email, {
+    await this.mailService.sendOtpEmail(dto.email, {
       name: `${user.firstName} ${user.lastName}`,
       otp: code,
       expiresIn: expiry.toLocaleTimeString('en-GB', {

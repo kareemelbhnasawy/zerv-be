@@ -28,9 +28,9 @@ import { IsString } from 'class-validator';
 
 class UpdateBookingStatusDto {
   @ApiProperty({
-    example: 'CONFIRMED',
+    example: 'confirmed',
     description:
-      'New status (PENDING, NEEDS_CONFIRMATION, CONFIRMED, ATTENDED, CANCELLED, COMPLETED, NO_SHOW)',
+      'New status (supports FE values: confirmed|pending|attended|cancelled|need_confirm|no_show and DB values)',
   })
   @IsString()
   status: string;
@@ -68,7 +68,14 @@ export class AdminBookingsController {
     description: 'Range end YYYY-MM-DD',
   })
   @ApiQuery({ name: 'staffId', required: false })
+  @ApiQuery({ name: 'branchId', required: false })
   @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description:
+      'Free-text search over booking reference/id, customer name/phone/email, staff name, and service name',
+  })
   @ApiQuery({
     name: 'page',
     required: false,
@@ -87,7 +94,7 @@ export class AdminBookingsController {
   @ApiQuery({
     name: 'sortOrder',
     required: false,
-    description: 'asc or desc (default desc)',
+    description: 'asc or desc (default asc)',
   })
   getBusinessBookings(
     @Req() req,
@@ -95,7 +102,9 @@ export class AdminBookingsController {
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
     @Query('staffId') staffId?: string,
+    @Query('branchId') branchId?: string,
     @Query('status') status?: string,
+    @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('sortBy') sortBy?: string,
@@ -106,9 +115,11 @@ export class AdminBookingsController {
       fromDate,
       toDate,
       staffId,
+      branchId,
       status,
-      page: page ? parseInt(page) : undefined,
-      pageSize: pageSize ? parseInt(pageSize) : undefined,
+      search,
+      page: page ? parseInt(page, 10) : undefined,
+      pageSize: pageSize ? parseInt(pageSize, 10) : undefined,
       sortBy,
       sortOrder,
     });

@@ -131,10 +131,9 @@ export class SchedulingService {
 
   async createException(dto: CreateScheduleExceptionDto, currentUser: any) {
     if (!dto.resourceId && !dto.branchId) {
-      throw new BadRequestException(
-        'Either resourceId or branchId must be provided',
-      );
+      return this.createBusinessWideException(dto, currentUser);
     }
+
     const branchId = dto.resourceId
       ? await this.getBranchIdFromResource(dto.resourceId, currentUser)
       : dto.branchId;
@@ -154,29 +153,184 @@ export class SchedulingService {
     });
   }
 
-  async getExceptions(resourceId?: string, branchId?: string) {
-    return this.prisma.scheduleException.findMany({
+  async getExceptions(
+    resourceId?: string,
+    branchId?: string,
+    currentUser?: any,
+    options?: { includeBusinessWide?: boolean },
+  ) {
+    const exceptions = await this.prisma.scheduleException.findMany({
       where: {
         resourceId: resourceId || undefined,
         branchId: branchId || undefined,
       },
       orderBy: { date: 'asc' },
     });
+
+    const withScope = exceptions.map((exception) => ({
+      ...exception,
+      scope: exception.resourceId ? 'RESOURCE' : 'BRANCH',
+    }));
+
+    if (options?.includeBusinessWide === false || !currentUser) {
+      return withScope;
+    }
+
+    const businessWide = await this.getBusinessWideExceptions(currentUser);
+    return [...withScope, ...businessWide].sort(
+      (a, b) =>
+        new Date(a.date).getTime() - new Date(b.date).getTime(),
+    );
   }
 
   async deleteException(id: string, currentUser: any) {
     const exception = await this.prisma.scheduleException.findUnique({
       where: { id },
     });
-    if (!exception) {
-      throw new NotFoundException('Exception not found');
+
+    if (exception) {
+      await this.validateOwnership(
+        exception.resourceId,
+        exception.branchId,
+        currentUser,
+      );
+      return this.prisma.scheduleException.delete({ where: { id } });
     }
-    await this.validateOwnership(
-      exception.resourceId,
-      exception.branchId,
-      currentUser,
-    );
-    return this.prisma.scheduleException.delete({ where: { id } });
+
+    const removed = await this.deleteBusinessWideException(id, currentUser);
+    if (removed) {
+      return removed;
+    }
+
+    throw new NotFoundException('Exception not found');
+  }
+
+  private async createBusinessWideException(
+    dto: CreateScheduleExceptionDto,
+    currentUser: any,
+  ) {
+    const businessId = await this.getAdminBusinessId(currentUser);
+    const settings = await this.prisma.businessSettings.findUnique({
+      where: { businessId },
+    });
+    const calendarSettings = (settings?.calendarSettings as any) || {};
+    const existing = Array.isArray(calendarSettings.businessWideExceptions)
+      ? calendarSettings.businessWideExceptions
+      : [];
+
+    const now = new Date().toISOString();
+    const record = {
+      id: `bwe_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      date: new Date(dto.date).toISOString(),
+      startTime: dto.startTime || null,
+      endTime: dto.endTime || null,
+      reason: dto.reason || null,
+      isAvailable: dto.isAvailable ?? false,
+      scope: 'BUSINESS',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const nextCalendarSettings = {
+      ...calendarSettings,
+      businessWideExceptions: [...existing, record],
+    };
+
+    await this.prisma.businessSettings.upsert({
+      where: { businessId },
+      update: {
+        calendarSettings: nextCalendarSettings,
+      },
+      create: {
+        businessId,
+        calendarSettings: nextCalendarSettings,
+      },
+    });
+
+    return record;
+  }
+
+  private async getBusinessWideExceptions(currentUser: any) {
+    const businessId = await this.getAdminBusinessId(currentUser);
+    const settings = await this.prisma.businessSettings.findUnique({
+      where: { businessId },
+      select: { calendarSettings: true },
+    });
+
+    const calendarSettings = (settings?.calendarSettings as any) || {};
+    const exceptions = Array.isArray(calendarSettings.businessWideExceptions)
+      ? calendarSettings.businessWideExceptions
+      : [];
+
+    return exceptions.map((item: any) => ({
+      id: item.id,
+      date: new Date(item.date),
+      startTime: item.startTime || null,
+      endTime: item.endTime || null,
+      reason: item.reason || null,
+      isAvailable: item.isAvailable ?? false,
+      resourceId: null,
+      branchId: null,
+      createdAt: item.createdAt ? new Date(item.createdAt) : null,
+      updatedAt: item.updatedAt ? new Date(item.updatedAt) : null,
+      scope: 'BUSINESS',
+      source: 'calendarSettings',
+    }));
+  }
+
+  private async deleteBusinessWideException(id: string, currentUser: any) {
+    const businessId = await this.getAdminBusinessId(currentUser);
+    const settings = await this.prisma.businessSettings.findUnique({
+      where: { businessId },
+      select: { calendarSettings: true },
+    });
+
+    const calendarSettings = (settings?.calendarSettings as any) || {};
+    const current = Array.isArray(calendarSettings.businessWideExceptions)
+      ? calendarSettings.businessWideExceptions
+      : [];
+
+    const index = current.findIndex((item: any) => item.id === id);
+    if (index === -1) {
+      return null;
+    }
+
+    const [removed] = current.splice(index, 1);
+    await this.prisma.businessSettings.upsert({
+      where: { businessId },
+      update: {
+        calendarSettings: {
+          ...calendarSettings,
+          businessWideExceptions: current,
+        },
+      },
+      create: {
+        businessId,
+        calendarSettings: {
+          ...calendarSettings,
+          businessWideExceptions: current,
+        },
+      },
+    });
+
+    return {
+      ...removed,
+      message: 'Business-wide exception deleted successfully',
+      scope: 'BUSINESS',
+    };
+  }
+
+  private async getAdminBusinessId(currentUser: any) {
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
+      select: { businessId: true },
+    });
+
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    return admin.businessId;
   }
 
   private async getBranchIdFromResource(

@@ -57,6 +57,7 @@ model Business {
   reviews       Review[]
   changeRequest BusinessChangeRequest?
   settings      BusinessSettings?
+  waitlistEntries WaitlistEntry[]
 }
 
 model Branch {
@@ -77,6 +78,7 @@ model Branch {
   breaks     Break[]
   exceptions ScheduleException[]
   bookings   Booking[]
+  waitlistEntries WaitlistEntry[]
 }
 
 model BusinessChangeRequest {
@@ -168,6 +170,7 @@ model Resource {
   staffAssignments ResourceAssignment[] @relation("StaffAssignments")
   assetAssignments ResourceAssignment[] @relation("AssetAssignments")
   sessions      Session[]           // For STATIC mode: pre-defined sessions
+  waitlistEntries WaitlistEntry[]   @relation("WaitlistResource")
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 }
@@ -178,9 +181,13 @@ model Service {
   description           String?
   location              String
   price                 Float
+  taxRate               String?
+  customTaxRate         Float?
+  depositPercentage     Float?
   color                 String?
   duration              Int        // in minutes
   maxConcurrent         Int?
+  variants              Json?
   businessId            String
   business              Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
   bookings              Booking[]
@@ -191,6 +198,7 @@ model Service {
   gallery               String[]
   resourceRequirements  ServiceResourceRequirement[]
   sessions              Session[]  // For STATIC mode services
+  waitlistEntries       WaitlistEntry[]
   createdAt             DateTime   @default(now())
   updatedAt             DateTime   @updatedAt
 }
@@ -238,6 +246,7 @@ model Session {
   isActive      Boolean   @default(true)
   
   bookings      Booking[] @relation("SessionBookings")
+  waitlistEntries WaitlistEntry[]
   
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -349,8 +358,49 @@ model User {
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
   bookings                Booking[]
+  waitlistEntries         WaitlistEntry[]
   reviews                 Review[]
   profilePhoto            String?
+}
+
+enum WaitlistStatus {
+  ACTIVE
+  NOTIFIED
+  LEFT
+  EXPIRED
+  BOOKED
+}
+
+model WaitlistEntry {
+  id             String         @id @default(cuid())
+  businessId     String
+  business       Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  serviceId      String
+  service        Service        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  resourceId     String?
+  resource       Resource?      @relation("WaitlistResource", fields: [resourceId], references: [id], onDelete: SetNull)
+  sessionId      String?
+  session        Session?       @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId         String?
+  user           User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  slotStart      DateTime
+  slotEnd        DateTime?
+  partySize      Int            @default(1)
+  customerName   String?
+  customerEmail  String?
+  customerPhone  String?
+  notes          String?
+  leaveReason    String?
+  status         WaitlistStatus @default(ACTIVE)
+  notifiedAt     DateTime?
+  removedAt      DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([businessId, branchId, serviceId, slotStart, status])
+  @@index([customerEmail, customerPhone])
 }
 
 model Review {

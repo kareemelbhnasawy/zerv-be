@@ -47,6 +47,9 @@ export class SessionService {
     const admin = await this.prisma.admin.findUnique({
       where: { id: adminUser.id },
     });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
 
     if (resource.branch.businessId !== admin.businessId) {
       throw new ForbiddenException('You do not have access to this resource');
@@ -130,6 +133,105 @@ export class SessionService {
     });
   }
 
+  async findByDateWithStats(
+    date: string,
+    adminUser: any,
+    filters?: {
+      resourceId?: string;
+      branchId?: string;
+      serviceId?: string;
+    },
+  ) {
+    if (!date) {
+      throw new BadRequestException('date is required (YYYY-MM-DD)');
+    }
+
+    const targetDate = new Date(date);
+    if (Number.isNaN(targetDate.getTime())) {
+      throw new BadRequestException('Invalid date format. Use YYYY-MM-DD');
+    }
+
+    const dayOfWeek = targetDate.getDay();
+    const startOfDay = new Date(targetDate);
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(targetDate);
+    endOfDay.setHours(23, 59, 59, 999);
+
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: adminUser.id },
+    });
+
+    const whereClause: any = {
+      isActive: true,
+      resource: {
+        branch: {
+          businessId: admin.businessId,
+          ...(filters?.branchId ? { id: filters.branchId } : {}),
+        },
+      },
+      ...(filters?.resourceId ? { resourceId: filters.resourceId } : {}),
+      ...(filters?.serviceId ? { serviceId: filters.serviceId } : {}),
+      OR: [
+        { dayOfWeek },
+        {
+          date: {
+            gte: startOfDay,
+            lte: endOfDay,
+          },
+        },
+      ],
+    };
+
+    const sessions = await this.sessionModel.findMany({
+      where: whereClause,
+      include: {
+        resource: true,
+        service: true,
+        bookings: {
+          where: {
+            startTime: { gte: startOfDay, lte: endOfDay },
+          },
+          select: {
+            id: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: [{ startTime: 'asc' }, { name: 'asc' }],
+    });
+
+    return sessions.map((session: any) => {
+      const bookings = session.bookings || [];
+      const bookedCount = bookings.filter(
+        (booking: any) => booking.status !== 'CANCELLED',
+      ).length;
+      const attendedCount = bookings.filter((booking: any) =>
+        ['ATTENDED', 'COMPLETED'].includes(booking.status),
+      ).length;
+      const noShowCount = bookings.filter(
+        (booking: any) => booking.status === 'NO_SHOW',
+      ).length;
+      const pendingCount = bookings.filter((booking: any) =>
+        ['PENDING', 'NEEDS_CONFIRMATION'].includes(booking.status),
+      ).length;
+      const confirmedCount = bookings.filter(
+        (booking: any) => booking.status === 'CONFIRMED',
+      ).length;
+
+      return {
+        ...session,
+        date,
+        totalCapacity: session.maxParticipants,
+        bookedCount,
+        attendedCount,
+        noShowCount,
+        pendingCount,
+        confirmedCount,
+        availableSpots: Math.max(session.maxParticipants - bookedCount, 0),
+      };
+    });
+  }
+
   /**
    * Find a single session by ID
    */
@@ -151,7 +253,14 @@ export class SessionService {
         bookings: {
           where: { status: { notIn: ['CANCELLED'] } },
           include: {
-            user: { select: { id: true, name: true, email: true } },
+            user: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+              },
+            },
           },
         },
       },
