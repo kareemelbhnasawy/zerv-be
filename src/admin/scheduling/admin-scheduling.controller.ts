@@ -21,9 +21,16 @@ import { CreateScheduleDto } from 'src/dto/schedule/create-schedule.dto';
 import { CreateBreakDto } from 'src/dto/schedule/create-break.dto';
 import { CreateScheduleExceptionDto } from 'src/dto/schedule/create-exception.dto';
 import { UpdateScheduleDto } from 'src/dto/schedule/update-schedule.dto';
+import { UpdateScheduleExceptionDto } from 'src/dto/schedule/update-exception.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from 'src/auth/helper/roles.decorator';
 import { RolesGuard } from 'src/auth/helper/roles.guard';
+import { CreateTimeOffDto } from 'src/dto/schedule/create-time-off.dto';
+import { UpdateTimeOffDto } from 'src/dto/schedule/update-time-off.dto';
+import { QueryTimeOffDto } from 'src/dto/schedule/query-time-off.dto';
+import { CreateTimeReservationDto } from 'src/dto/schedule/create-time-reservation.dto';
+import { UpdateTimeReservationDto } from 'src/dto/schedule/update-time-reservation.dto';
+import { QueryTimeReservationDto } from 'src/dto/schedule/query-time-reservation.dto';
 
 @ApiBearerAuth('jwt')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -110,5 +117,71 @@ export class AdminSchedulingController {
   @Delete('exceptions/:id')
   deleteException(@Param('id') id: string, @Req() req) {
     return this.schedulingService.deleteException(id, req.user);
+  }
+
+  @Patch('exceptions/:id')
+  @ApiOperation({ summary: 'Update a schedule exception' })
+  updateException(
+    @Param('id') id: string,
+    @Body() dto: UpdateScheduleExceptionDto,
+    @Req() req,
+  ) {
+    return this.schedulingService.updateException(id, dto, req.user);
+  }
+
+  @Post('time-off')
+  @ApiOperation({ summary: 'Create staff time-off entry' })
+  createTimeOff(@Body() dto: CreateTimeOffDto, @Req() req) {
+    return this.schedulingService.createTimeOff(dto, req.user);
+  }
+
+  @Get('time-off')
+  @ApiOperation({ summary: 'List staff time-off entries by branch/date range' })
+  getTimeOff(@Query() query: QueryTimeOffDto, @Req() req) {
+    return this.schedulingService.getTimeOff(query, req.user);
+  }
+
+  @Patch('time-off/:id')
+  @ApiOperation({ summary: 'Update staff time-off entry' })
+  updateTimeOff(
+    @Param('id') id: string,
+    @Body() dto: UpdateTimeOffDto,
+    @Req() req,
+  ) {
+    return this.schedulingService.updateTimeOff(id, dto, req.user);
+  }
+
+  @Delete('time-off/:id')
+  @ApiOperation({ summary: 'Delete staff time-off entry' })
+  deleteTimeOff(@Param('id') id: string, @Req() req) {
+    return this.schedulingService.deleteTimeOff(id, req.user);
+  }
+
+  @Post('reservations')
+  @ApiOperation({ summary: 'Create staff/room reservation block' })
+  createReservation(@Body() dto: CreateTimeReservationDto, @Req() req) {
+    return this.schedulingService.createTimeReservation(dto, req.user);
+  }
+
+  @Get('reservations')
+  @ApiOperation({ summary: 'List reservation blocks by branch/date range' })
+  getReservations(@Query() query: QueryTimeReservationDto, @Req() req) {
+    return this.schedulingService.getTimeReservations(query, req.user);
+  }
+
+  @Patch('reservations/:id')
+  @ApiOperation({ summary: 'Update reservation block' })
+  updateReservation(
+    @Param('id') id: string,
+    @Body() dto: UpdateTimeReservationDto,
+    @Req() req,
+  ) {
+    return this.schedulingService.updateTimeReservation(id, dto, req.user);
+  }
+
+  @Delete('reservations/:id')
+  @ApiOperation({ summary: 'Delete reservation block' })
+  deleteReservation(@Param('id') id: string, @Req() req) {
+    return this.schedulingService.deleteTimeReservation(id, req.user);
   }
 }

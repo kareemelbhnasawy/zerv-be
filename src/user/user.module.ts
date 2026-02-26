@@ -14,6 +14,7 @@ import { CategoryService } from 'src/category/category.service';
 import { ServiceService } from 'src/service/service.service';
 import { BookingService } from 'src/booking/booking.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { OptionalJwtAuthGuard } from 'src/auth/helper/optional-jwt-auth.guard';
 
 @Module({
   imports: [AuthHelperModule, MailModule, MediaLibModule],
@@ -30,6 +31,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
     CategoryService,
     ServiceService,
     BookingService,
+    OptionalJwtAuthGuard,
     UserReviewsService,
     PrismaService,
   ],

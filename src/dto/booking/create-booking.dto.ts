@@ -1,5 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsDateString, IsInt, Min } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsDateString,
+  IsInt,
+  Min,
+  IsArray,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+import { BookingAddonSelectionDto } from './booking-addon-selection.dto';
 
 export class CreateBookingDto {
   @ApiProperty({ example: 'service-uuid', description: 'Service ID' })
@@ -89,4 +99,15 @@ export class CreateBookingDto {
   @IsInt()
   @Min(1)
   partySize?: number;
+
+  @ApiProperty({
+    required: false,
+    type: [BookingAddonSelectionDto],
+    description: 'Optional selected service addons with quantities',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BookingAddonSelectionDto)
+  addons?: BookingAddonSelectionDto[];
 }

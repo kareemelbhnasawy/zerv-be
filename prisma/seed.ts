@@ -1,7 +1,56 @@
+import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
+
+function createSeedS3Client() {
+  const { AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_BUCKET_NAME } =
+    process.env;
+  if (
+    !AWS_REGION ||
+    !AWS_ACCESS_KEY_ID ||
+    !AWS_SECRET_ACCESS_KEY ||
+    !AWS_BUCKET_NAME
+  ) {
+    return null;
+  }
+
+  return new S3Client({
+    region: AWS_REGION,
+    credentials: {
+      accessKeyId: AWS_ACCESS_KEY_ID,
+      secretAccessKey: AWS_SECRET_ACCESS_KEY,
+    },
+  });
+}
+
+async function uploadSeedAssetToS3(
+  s3: S3Client,
+  asset: { id: string; ownerType: string; fileExtension: string; mimeType: string },
+  body: Buffer,
+) {
+  const key = `${asset.ownerType}/${asset.id}${asset.fileExtension}`;
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: process.env.AWS_BUCKET_NAME!,
+      Key: key,
+      Body: body,
+      ContentType: asset.mimeType,
+      CacheControl: 'public, max-age=31536000',
+    }),
+  );
+}
+
+async function downloadBinary(url: string): Promise<Buffer> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to download demo media (${response.status}): ${url}`);
+  }
+  const arrayBuffer = await response.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}
 
 /** Return a Date for today at a specific hour:minute */
 function todayAt(hour: number, minute = 0) {
@@ -125,63 +174,126 @@ async function main() {
   const customers = [customer1, customer2, customer3, customer4];
 
   // ═══════════════════════════════════════════════════════════════
-  // 3.5 CREATE DEMO LOGOS (AssetFile records)
+  // 3.5 CREATE DEMO LOGOS + COVERS (AssetFile records)
   // ═══════════════════════════════════════════════════════════════
-  // Note: These are demo AssetFile records. For actual images, you would
-  // upload files to S3 and the getAssetFile() method returns signed URLs.
-  // For demo purposes, we'll add an externalUrl field fallback in the service.
+  // Demo seed uploads small placeholder image files to S3 for each asset record
+  // so signed URLs returned by API resolve to real files.
 
-  const spaLogo = await prisma.assetFile.create({
-    data: {
-      fileName: 'spa-logo.png',
-      fileExtension: '.png',
-      mimeType: 'image/png',
-      size: 50000,
-      ownerType: 'SYSTEM',
-    },
-  });
+  const createPhotoDemoAsset = async (fileName: string, url: string) => {
+    const body = await downloadBinary(url);
+    const asset = await prisma.assetFile.create({
+      data: {
+        fileName,
+        fileExtension: '.jpg',
+        mimeType: 'image/jpeg',
+        size: body.byteLength,
+        ownerType: 'SYSTEM',
+      },
+    });
 
-  const barberLogo = await prisma.assetFile.create({
-    data: {
-      fileName: 'barber-logo.png',
-      fileExtension: '.png',
-      mimeType: 'image/png',
-      size: 45000,
-      ownerType: 'SYSTEM',
-    },
-  });
+    return { asset, body };
+  };
 
-  const gymLogo = await prisma.assetFile.create({
-    data: {
-      fileName: 'gym-logo.png',
-      fileExtension: '.png',
-      mimeType: 'image/png',
-      size: 48000,
-      ownerType: 'SYSTEM',
-    },
-  });
+  const photoUrls = {
+    spaLogo:
+      'https://images.pexels.com/photos/6663361/pexels-photo-6663361.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=720&h=720&dpr=1',
+    spaCover:
+      'https://images.pexels.com/photos/3757942/pexels-photo-3757942.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=1600&h=600&dpr=1',
+    barberLogo:
+      'https://images.pexels.com/photos/1813272/pexels-photo-1813272.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=720&h=720&dpr=1',
+    barberCover:
+      'https://images.pexels.com/photos/769739/pexels-photo-769739.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=1600&h=600&dpr=1',
+    gymLogo:
+      'https://images.pexels.com/photos/1552242/pexels-photo-1552242.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=720&h=720&dpr=1',
+    gymCover:
+      'https://images.pexels.com/photos/2261477/pexels-photo-2261477.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=1600&h=600&dpr=1',
+    clinicLogo:
+      'https://images.pexels.com/photos/7580257/pexels-photo-7580257.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=720&h=720&dpr=1',
+    clinicCover:
+      'https://images.pexels.com/photos/5452268/pexels-photo-5452268.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=1600&h=600&dpr=1',
+    padelLogo:
+      'https://images.pexels.com/photos/5745402/pexels-photo-5745402.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=720&h=720&dpr=1',
+    padelCover:
+      'https://images.pexels.com/photos/8224728/pexels-photo-8224728.jpeg?auto=compress&cs=tinysrgb&fit=crop&w=1600&h=600&dpr=1',
+  };
 
-  const clinicLogo = await prisma.assetFile.create({
-    data: {
-      fileName: 'clinic-logo.png',
-      fileExtension: '.png',
-      mimeType: 'image/png',
-      size: 42000,
-      ownerType: 'SYSTEM',
-    },
-  });
+  const spaLogoAsset = await createPhotoDemoAsset('spa-logo.jpg', photoUrls.spaLogo);
+  const barberLogoAsset = await createPhotoDemoAsset('barber-logo.jpg', photoUrls.barberLogo);
+  const gymLogoAsset = await createPhotoDemoAsset('gym-logo.jpg', photoUrls.gymLogo);
+  const clinicLogoAsset = await createPhotoDemoAsset(
+    'clinic-logo.jpg',
+    photoUrls.clinicLogo,
+  );
+  const padelLogoAsset = await createPhotoDemoAsset('padel-logo.jpg', photoUrls.padelLogo);
+  const spaCoverAsset = await createPhotoDemoAsset('spa-cover.jpg', photoUrls.spaCover);
+  const barberCoverAsset = await createPhotoDemoAsset(
+    'barber-cover.jpg',
+    photoUrls.barberCover,
+  );
+  const gymCoverAsset = await createPhotoDemoAsset('gym-cover.jpg', photoUrls.gymCover);
+  const clinicCoverAsset = await createPhotoDemoAsset(
+    'clinic-cover.jpg',
+    photoUrls.clinicCover,
+  );
+  const padelCoverAsset = await createPhotoDemoAsset(
+    'padel-cover.jpg',
+    photoUrls.padelCover,
+  );
 
-  const padelLogo = await prisma.assetFile.create({
-    data: {
-      fileName: 'padel-logo.png',
-      fileExtension: '.png',
-      mimeType: 'image/png',
-      size: 46000,
-      ownerType: 'SYSTEM',
-    },
-  });
+  const spaLogo = spaLogoAsset.asset;
+  const barberLogo = barberLogoAsset.asset;
+  const gymLogo = gymLogoAsset.asset;
+  const clinicLogo = clinicLogoAsset.asset;
+  const padelLogo = padelLogoAsset.asset;
+  const spaCover = spaCoverAsset.asset;
+  const barberCover = barberCoverAsset.asset;
+  const gymCover = gymCoverAsset.asset;
+  const clinicCover = clinicCoverAsset.asset;
+  const padelCover = padelCoverAsset.asset;
 
-  console.log('✅ Seeded 5 demo business logos');
+  const seedS3 = createSeedS3Client();
+  const demoAssets = [
+    spaLogo,
+    barberLogo,
+    gymLogo,
+    clinicLogo,
+    padelLogo,
+    spaCover,
+    barberCover,
+    gymCover,
+    clinicCover,
+    padelCover,
+  ];
+
+  if (!seedS3) {
+    console.warn(
+      '⚠️ AWS S3 env vars missing; demo media files were not uploaded and signed URLs may 404.',
+    );
+  } else {
+    const demoAssetBodies = new Map<string, Buffer>([
+      [spaLogo.id, spaLogoAsset.body],
+      [barberLogo.id, barberLogoAsset.body],
+      [gymLogo.id, gymLogoAsset.body],
+      [clinicLogo.id, clinicLogoAsset.body],
+      [padelLogo.id, padelLogoAsset.body],
+      [spaCover.id, spaCoverAsset.body],
+      [barberCover.id, barberCoverAsset.body],
+      [gymCover.id, gymCoverAsset.body],
+      [clinicCover.id, clinicCoverAsset.body],
+      [padelCover.id, padelCoverAsset.body],
+    ]);
+
+    for (const asset of demoAssets) {
+      const body = demoAssetBodies.get(asset.id);
+      if (!body) {
+        throw new Error(`Missing demo media payload for asset ${asset.id}`);
+      }
+      await uploadSeedAssetToS3(seedS3, asset, body);
+    }
+    console.log(`✅ Uploaded ${demoAssets.length} demo media files to S3`);
+  }
+
+  console.log('✅ Seeded 5 demo business logos + covers');
 
   // ═══════════════════════════════════════════════════════════════
   // 4. BUSINESS 1: Luxe Spa & Wellness
@@ -196,6 +308,7 @@ async function main() {
       approved: true,
       slug: 'luxe-spa',
       logo: spaLogo.id,
+      coverImage: spaCover.id,
       phone: '+20212345678',
       website: 'https://luxespa.com',
       language: 'en',
@@ -866,6 +979,7 @@ async function main() {
       approved: true,
       slug: 'the-barbershop',
       logo: barberLogo.id,
+      coverImage: barberCover.id,
       openingHours: {
         mon: { start: '08:00', end: '20:00' },
         tue: { start: '08:00', end: '20:00' },
@@ -1173,6 +1287,7 @@ async function main() {
       approved: true,
       slug: 'fitlife-gym',
       logo: gymLogo.id,
+      coverImage: gymCover.id,
       openingHours: {
         mon: { start: '06:00', end: '22:00' },
         tue: { start: '06:00', end: '22:00' },
@@ -1462,6 +1577,7 @@ async function main() {
       approved: true,
       slug: 'medicare-clinic',
       logo: clinicLogo.id,
+      coverImage: clinicCover.id,
       openingHours: {
         mon: { start: '08:00', end: '18:00' },
         tue: { start: '08:00', end: '18:00' },
@@ -1650,6 +1766,7 @@ async function main() {
       approved: true,
       slug: 'padelzone',
       logo: padelLogo.id,
+      coverImage: padelCover.id,
       openingHours: {
         mon: { start: '07:00', end: '23:00' },
         tue: { start: '07:00', end: '23:00' },

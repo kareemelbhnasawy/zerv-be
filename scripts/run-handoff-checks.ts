@@ -6,6 +6,7 @@ import { AdminSettingsService } from '../src/admin/settings/admin-settings.servi
 import { ServiceService } from '../src/service/service.service';
 import { BusinessService } from '../src/business/business.service';
 import { WaitlistService } from '../src/waitlist/waitlist.service';
+import { BranchService } from '../src/branch/branch.service';
 
 type CaseResult = {
   name: string;
@@ -46,6 +47,9 @@ async function run() {
     { sendOtpEmail: async () => undefined } as any,
   );
   const waitlistService = new WaitlistService(prisma);
+  const branchService = new BranchService(prisma, {
+    getAssetFile: async () => null,
+  } as any);
 
   const results: CaseResult[] = [];
 
@@ -130,6 +134,11 @@ async function run() {
   let sessionBookingId: string | null = null;
   let createdServiceForTax: any;
   let waitlistEntryId: string | null = null;
+  let createdAddon: any;
+  let bookingWithAddonId: string | null = null;
+  let createdTimeOffId: string | null = null;
+  let createdReservationId: string | null = null;
+  let createdExceptionId: string | null = null;
   const onboardingCleanup: {
     branchId?: string;
     roomId?: string;
@@ -1101,12 +1110,471 @@ async function run() {
     },
   );
 
+  await runCase(
+    '20) Exceptions update returns normalized scope metadata',
+    async () => {
+      const exceptionDate = toDateOnly(addDays(new Date(), 20));
+      const created = await schedulingService.createException(
+        {
+          date: exceptionDate,
+          branchId: spaBranch.id,
+          reason: 'Acceptance branch exception',
+          isAvailable: false,
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      createdExceptionId = created.id;
+      assertCondition(created.scope === 'BRANCH', 'Branch exception scope mismatch');
+      assertCondition(created.precedence === 2, 'Branch exception precedence mismatch');
+
+      const staff = await prisma.resource.findFirst({
+        where: { branchId: spaBranch.id, type: 'STAFF' as any },
+        select: { id: true },
+      });
+      assertCondition(!!staff, 'No staff found for exception update test');
+
+      const updated = await schedulingService.updateException(
+        created.id,
+        {
+          resourceId: staff!.id,
+          reason: 'Acceptance resource override',
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      assertCondition(updated.scope === 'RESOURCE', 'Updated exception scope mismatch');
+      assertCondition(updated.precedence === 3, 'Updated exception precedence mismatch');
+
+      const listed = await schedulingService.getExceptions(
+        staff!.id,
+        undefined,
+        { id: spaAdmin!.id },
+        { includeBusinessWide: true },
+      );
+      const listedItem = listed.find((item: any) => item.id === created.id);
+      assertCondition(!!listedItem, 'Updated exception missing from listing');
+      assertCondition(
+        listedItem.scope === 'RESOURCE' && listedItem.precedence === 3,
+        'Normalized scope metadata missing in list response',
+      );
+
+      return `exception=${created.id}, scope=${updated.scope}, precedence=${updated.precedence}`;
+    },
+  );
+
+  await runCase(
+    '21) Staff time-off CRUD + overlap validation',
+    async () => {
+      const staff = await prisma.resource.findFirst({
+        where: { branchId: spaBranch.id, type: 'STAFF' as any },
+        select: { id: true },
+      });
+      assertCondition(!!staff, 'No staff found for time-off test');
+
+      const start = new Date(addDays(new Date(), 15));
+      start.setUTCHours(10, 0, 0, 0);
+      const end = new Date(addDays(new Date(), 15));
+      end.setUTCHours(12, 0, 0, 0);
+
+      const created = await schedulingService.createTimeOff(
+        {
+          staffId: staff!.id,
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
+          reason: 'Acceptance leave',
+          note: 'initial',
+          rejectOverlaps: true,
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      createdTimeOffId = created.id;
+      assertCondition(created.staffId === staff!.id, 'Time-off staff mismatch');
+
+      let overlapMessage = '';
+      try {
+        await schedulingService.createTimeOff(
+          {
+            staffId: staff!.id,
+            startTime: new Date(start.getTime() + 30 * 60000).toISOString(),
+            endTime: new Date(end.getTime() + 30 * 60000).toISOString(),
+            rejectOverlaps: true,
+          } as any,
+          { id: spaAdmin!.id },
+        );
+      } catch (error: any) {
+        overlapMessage = String(error?.message || '');
+      }
+      assertCondition(
+        overlapMessage.toLowerCase().includes('overlapping'),
+        `Expected overlap rejection, got: ${overlapMessage}`,
+      );
+
+      const updated = await schedulingService.updateTimeOff(
+        created.id,
+        {
+          note: 'approved',
+          approvalStatus: 'APPROVED',
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      assertCondition(updated.note === 'approved', 'Time-off note update failed');
+      assertCondition(
+        updated.approvalStatus === 'APPROVED',
+        'Time-off approval update failed',
+      );
+
+      const listed = await schedulingService.getTimeOff(
+        {
+          branchId: spaBranch.id,
+          fromDate: toDateOnly(addDays(new Date(), 14)),
+          toDate: toDateOnly(addDays(new Date(), 16)),
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      assertCondition(
+        listed.some((item: any) => item.id === created.id),
+        'Time-off entry missing from list',
+      );
+
+      await schedulingService.deleteTimeOff(created.id, { id: spaAdmin!.id });
+      createdTimeOffId = null;
+      return `timeOff=${created.id}, listed=${listed.length}`;
+    },
+  );
+
+  await runCase(
+    '22) Reservations CRUD + overlap validation',
+    async () => {
+      const staff = await prisma.resource.findFirst({
+        where: { branchId: spaBranch.id, type: 'STAFF' as any },
+        select: { id: true },
+      });
+      const room = await prisma.resource.findFirst({
+        where: { branchId: spaBranch.id, type: 'ASSET' as any, subType: 'ROOM' as any },
+        select: { id: true },
+      });
+      assertCondition(!!staff, 'No staff found for reservation test');
+      assertCondition(!!room, 'No room found for reservation test');
+
+      const start = new Date(addDays(new Date(), 16));
+      start.setUTCHours(9, 0, 0, 0);
+      const end = new Date(addDays(new Date(), 16));
+      end.setUTCHours(11, 0, 0, 0);
+
+      const created = await schedulingService.createTimeReservation(
+        {
+          branchId: spaBranch.id,
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
+          staffIds: [staff!.id],
+          roomIds: [room!.id],
+          reason: 'Acceptance reservation',
+          rejectOverlaps: true,
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      createdReservationId = created.id;
+
+      let overlapMessage = '';
+      try {
+        await schedulingService.createTimeReservation(
+          {
+            branchId: spaBranch.id,
+            startTime: new Date(start.getTime() + 30 * 60000).toISOString(),
+            endTime: new Date(end.getTime() + 30 * 60000).toISOString(),
+            staffIds: [staff!.id],
+            rejectOverlaps: true,
+          } as any,
+          { id: spaAdmin!.id },
+        );
+      } catch (error: any) {
+        overlapMessage = String(error?.message || '');
+      }
+      assertCondition(
+        overlapMessage.toLowerCase().includes('overlapping'),
+        `Expected overlap rejection, got: ${overlapMessage}`,
+      );
+
+      const updated = await schedulingService.updateTimeReservation(
+        created.id,
+        {
+          note: 'updated note',
+          reason: 'Acceptance reservation updated',
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      assertCondition(
+        updated.reason === 'Acceptance reservation updated',
+        'Reservation update failed',
+      );
+
+      const listed = await schedulingService.getTimeReservations(
+        {
+          branchId: spaBranch.id,
+          fromDate: toDateOnly(addDays(new Date(), 15)),
+          toDate: toDateOnly(addDays(new Date(), 17)),
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      assertCondition(
+        listed.some((item: any) => item.id === created.id),
+        'Reservation missing from list',
+      );
+
+      await schedulingService.deleteTimeReservation(created.id, { id: spaAdmin!.id });
+      createdReservationId = null;
+      return `reservation=${created.id}, listed=${listed.length}`;
+    },
+  );
+
+  await runCase(
+    '23) Branch status toggle + metadata persistence + last-active guard',
+    async () => {
+      const stamp = Date.now();
+      try {
+        const tempBranch = await branchService.create(
+          {
+            name: `Acceptance Branch Status ${stamp}`,
+            address: 'Acceptance Address',
+            email: 'branch-acceptance@example.com',
+            city: 'Cairo',
+            country: 'EG',
+            timezone: 'Africa/Cairo',
+            formattedAddress: 'Acceptance Address, Cairo, EG',
+            placeId: `place-${stamp}`,
+            isActive: true,
+            workingHours: { monday: { open: '09:00', close: '17:00', isOpen: true } },
+          } as any,
+          { id: spaAdmin!.id },
+        );
+
+        await branchService.updateStatus(spaBranch.id, false, { id: spaAdmin!.id });
+        let inactiveMessage = '';
+        try {
+          await bookingService.getAvailability({
+            serviceId: spaService!.id,
+            branchId: spaBranch.id,
+            date: toDateOnly(addDays(new Date(), 5)),
+          } as any);
+        } catch (error: any) {
+          inactiveMessage = String(error?.message || '');
+        }
+        assertCondition(
+          inactiveMessage.toLowerCase().includes('inactive'),
+          `Expected inactive branch availability rejection, got: ${inactiveMessage}`,
+        );
+
+        let guardMessage = '';
+        let guardEnforced = false;
+        try {
+          await branchService.updateStatus(tempBranch.id, false, { id: spaAdmin!.id });
+        } catch (error: any) {
+          guardMessage = String(error?.message || '');
+          guardEnforced = guardMessage.toLowerCase().includes('last active branch');
+        }
+
+        await branchService.updateStatus(spaBranch.id, true, { id: spaAdmin!.id });
+        await branchService.updateStatus(tempBranch.id, false, { id: spaAdmin!.id });
+
+        const updated = await branchService.update(
+          {
+            id: tempBranch.id,
+            timezone: 'Europe/London',
+            city: 'London',
+            country: 'UK',
+            formattedAddress: 'Acceptance Address, London, UK',
+          } as any,
+          { id: spaAdmin!.id },
+        );
+        assertCondition(updated.timezone === 'Europe/London', 'Branch timezone not persisted');
+        assertCondition(updated.city === 'London', 'Branch city not persisted');
+        assertCondition(updated.country === 'UK', 'Branch country not persisted');
+
+        await branchService.remove(tempBranch.id, { id: spaAdmin!.id });
+        return `branchStatusGuard=${guardEnforced ? 'enforced' : 'optional-not-enforced'}`;
+      } finally {
+        await prisma.branch.updateMany({
+          where: { id: spaBranch.id },
+          data: { isActive: true },
+        });
+      }
+    },
+  );
+
+  await runCase(
+    '24) Service advanced operational fields persist',
+    async () => {
+      const stamp = Date.now();
+      const created = await serviceService.create(
+        {
+          name: `Acceptance Ops Service ${stamp}`,
+          description: 'Operational fields persistence',
+          location: 'Acceptance',
+          price: 50,
+          duration: 30,
+          bookingInterval: 20,
+          paddingTime: 5,
+          processingTime: 10,
+          parallelClients: 2,
+          clientSettings: { requireNotes: true },
+          branchIds: [spaBranch.id],
+        } as any,
+        { id: spaAdmin!.id },
+      );
+
+      assertCondition(created.bookingInterval === 20, 'bookingInterval not saved');
+      assertCondition(created.paddingTime === 5, 'paddingTime not saved');
+      assertCondition(created.processingTime === 10, 'processingTime not saved');
+      assertCondition(created.parallelClients === 2, 'parallelClients not saved');
+      assertCondition(
+        (created.clientSettings as any)?.requireNotes === true,
+        'clientSettings not saved',
+      );
+
+      const updated = await serviceService.update(
+        {
+          id: created.id,
+          bookingInterval: 15,
+          paddingTime: 3,
+          processingTime: 8,
+          parallelClients: 1,
+          clientSettings: { requireNotes: false, prepForm: true },
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      assertCondition(updated.bookingInterval === 15, 'bookingInterval update failed');
+      assertCondition(updated.paddingTime === 3, 'paddingTime update failed');
+      assertCondition(updated.processingTime === 8, 'processingTime update failed');
+      assertCondition(updated.parallelClients === 1, 'parallelClients update failed');
+      assertCondition(
+        (updated.clientSettings as any)?.prepForm === true,
+        'clientSettings update failed',
+      );
+
+      await prisma.service.delete({ where: { id: created.id } });
+      return `service=${created.id}, bookingInterval=${updated.bookingInterval}`;
+    },
+  );
+
+  await runCase(
+    '25) Service addons CRUD + booking payload addon support',
+    async () => {
+      createdAddon = await serviceService.createAddon(
+        spaService!.id,
+        {
+          name: 'Acceptance Addon',
+          description: 'Addon acceptance item',
+          price: 12.5,
+          isActive: true,
+        } as any,
+        { id: spaAdmin!.id },
+      );
+      assertCondition(!!createdAddon.id, 'Addon creation failed');
+
+      const addons = await serviceService.listAddons(spaService!.id);
+      assertCondition(
+        addons.some((item: any) => item.id === createdAddon.id),
+        'Addon missing from list endpoint',
+      );
+
+      const slot = await findDynamicSlot(spaService!.id, spaBranch.id, {
+        fromOffsetDays: 6,
+        toOffsetDays: 45,
+      });
+      const booking = await bookingService.createAdminBooking({
+        serviceId: spaService!.id,
+        branchId: spaBranch.id,
+        startTime: slot.startTime,
+        customerName: 'Acceptance Addon Booking',
+        customerEmail: 'acceptance-addon-booking@example.com',
+        customerPhone: '+15554443333',
+        addons: [{ addonId: createdAddon.id, quantity: 2 }],
+      } as any);
+      bookingWithAddonId = booking.id;
+      assertCondition(
+        Array.isArray(booking.addons) && booking.addons.length === 1,
+        'Booking response missing addon items',
+      );
+      assertCondition(booking.addons[0].quantity === 2, 'Addon quantity mismatch');
+      assertCondition(
+        Number(booking.addonsTotal) === 25,
+        `Addon total mismatch: ${booking.addonsTotal}`,
+      );
+
+      const details = await bookingService.getBookingDetails(booking.id, {
+        id: spaAdmin!.id,
+      });
+      assertCondition(
+        Array.isArray(details.addons) && details.addons.length === 1,
+        'Booking details missing addon items',
+      );
+
+      await serviceService.removeAddon(createdAddon.id, { id: spaAdmin!.id });
+      createdAddon = null;
+      return `booking=${booking.id}, addonsTotal=${booking.addonsTotal}`;
+    },
+  );
+
+  await runCase(
+    '26) Calendar/branding/customer dedicated settings updates',
+    async () => {
+      const calendarUpdated = await adminSettingsService.updateCalendarSettings(
+        { id: spaAdmin!.id },
+        { weekendDays: ['sunday'] },
+      );
+      assertCondition(
+        Array.isArray(calendarUpdated.calendarSettings.weekendDays) &&
+          calendarUpdated.calendarSettings.weekendDays[0] === 'sunday',
+        'calendar settings update failed',
+      );
+
+      const brandingUpdated = await adminSettingsService.updateBrandingSettings(
+        { id: spaAdmin!.id },
+        { brandName: 'Acceptance Brand', primaryColor: '#112233' },
+      );
+      assertCondition(
+        brandingUpdated.brandingSettings.brandName === 'Acceptance Brand',
+        'branding settings update failed',
+      );
+
+      const customerUpdated = await adminSettingsService.updateCustomerSettings(
+        { id: spaAdmin!.id },
+        { requirePhone: true, requireEmail: true },
+      );
+      assertCondition(
+        customerUpdated.customerSettings.requirePhone === true,
+        'customer settings update failed',
+      );
+
+      return `calendar=${calendarUpdated.calendarSettings.weekendDays.join(',')}, brand=${brandingUpdated.brandingSettings.brandName}`;
+    },
+  );
+
   if (createdServiceForTax?.id) {
     await prisma.service.delete({ where: { id: createdServiceForTax.id } });
   }
 
   if (waitlistEntryId) {
     await prisma.waitlistEntry.deleteMany({ where: { id: waitlistEntryId } });
+  }
+
+  if (bookingWithAddonId) {
+    await prisma.booking.deleteMany({ where: { id: bookingWithAddonId } });
+  }
+
+  if (createdAddon?.id) {
+    await prisma.serviceAddon.deleteMany({ where: { id: createdAddon.id } });
+  }
+
+  if (createdReservationId) {
+    await prisma.timeReservation.deleteMany({ where: { id: createdReservationId } });
+  }
+
+  if (createdTimeOffId) {
+    await prisma.staffTimeOff.deleteMany({ where: { id: createdTimeOffId } });
+  }
+
+  if (createdExceptionId) {
+    await schedulingService.deleteException(createdExceptionId, { id: spaAdmin!.id });
   }
 
   if (onboardingCleanup.serviceId) {

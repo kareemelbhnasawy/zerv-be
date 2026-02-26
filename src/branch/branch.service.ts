@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBranchDto } from 'src/dto/branch/create-branch.dto';
 import { UpdateBranchDto } from 'src/dto/branch/update-branch.dto';
@@ -19,7 +19,9 @@ export class BranchService {
     return this.prisma.branch.create({
       data: {
         ...branchData,
-        services: { connect: serviceIds?.map((id) => ({ id })) || [] },
+        services: serviceIds
+          ? { connect: serviceIds.map((id) => ({ id })) }
+          : undefined,
         businessId: admin.businessId,
       },
       include: { services: true, resources: true },
@@ -42,7 +44,13 @@ export class BranchService {
           ),
         );
         
-        return { ...branch, galleryUrls };
+        return {
+          ...branch,
+          galleryUrls,
+          staffIds: branch.resources
+            .filter((resource) => resource.type === 'STAFF')
+            .map((resource) => resource.id),
+        };
       }),
     );
     return res;
@@ -57,8 +65,49 @@ export class BranchService {
       where: { id: dto.id, businessId: admin.businessId },
       data: {
         ...branchData,
-        services: { set: serviceIds?.map((id) => ({ id })) || [] },
+        services: serviceIds
+          ? { set: serviceIds.map((id) => ({ id })) }
+          : undefined,
       },
+      include: { services: true, resources: true },
+    });
+  }
+
+  async updateStatus(id: string, isActive: boolean, currentUser: any) {
+    const admin = await this.prisma.admin.findFirst({
+      where: { id: currentUser.id },
+      select: { businessId: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const branch = await this.prisma.branch.findFirst({
+      where: { id, businessId: admin.businessId },
+      select: { id: true, isActive: true },
+    });
+    if (!branch) {
+      throw new NotFoundException('Branch not found');
+    }
+
+    if (branch.isActive && !isActive) {
+      const activeCount = await this.prisma.branch.count({
+        where: {
+          businessId: admin.businessId,
+          isActive: true,
+          id: { not: id },
+        },
+      });
+      if (activeCount === 0) {
+        throw new BadRequestException(
+          'Cannot deactivate the last active branch',
+        );
+      }
+    }
+
+    return this.prisma.branch.update({
+      where: { id },
+      data: { isActive },
       include: { services: true, resources: true },
     });
   }

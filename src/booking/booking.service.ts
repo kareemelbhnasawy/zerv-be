@@ -192,6 +192,83 @@ export class BookingService {
     return { staffId, roomId };
   }
 
+  private normalizeAddonSelections(rawAddons?: Array<{ addonId: string; quantity?: number }>) {
+    if (!Array.isArray(rawAddons)) {
+      return [];
+    }
+
+    const entries = rawAddons
+      .filter((item) => item && typeof item.addonId === 'string')
+      .map((item) => ({
+        addonId: item.addonId.trim(),
+        quantity:
+          item.quantity === undefined || item.quantity === null
+            ? 1
+            : Math.floor(Number(item.quantity)),
+      }))
+      .filter((item) => item.addonId.length > 0);
+
+    for (const item of entries) {
+      if (!Number.isFinite(item.quantity) || item.quantity < 1) {
+        throw new BadRequestException('Addon quantity must be a positive integer');
+      }
+    }
+
+    const deduped = new Map<string, number>();
+    for (const item of entries) {
+      deduped.set(item.addonId, (deduped.get(item.addonId) || 0) + item.quantity);
+    }
+
+    return Array.from(deduped.entries()).map(([addonId, quantity]) => ({
+      addonId,
+      quantity,
+    }));
+  }
+
+  private async applyBookingAddons(
+    bookingId: string,
+    serviceId: string,
+    rawAddons?: Array<{ addonId: string; quantity?: number }>,
+  ) {
+    const selections = this.normalizeAddonSelections(rawAddons);
+    if (selections.length === 0) {
+      return;
+    }
+
+    const addonIds = selections.map((item) => item.addonId);
+    const available = await this.prisma.serviceAddon.findMany({
+      where: {
+        id: { in: addonIds },
+        serviceId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        price: true,
+      },
+    });
+
+    if (available.length !== addonIds.length) {
+      throw new BadRequestException(
+        'One or more selected addons are invalid for the selected service',
+      );
+    }
+
+    const addonPriceMap = new Map(available.map((item) => [item.id, item.price]));
+    await this.prisma.bookingAddon.createMany({
+      data: selections.map((item) => {
+        const unitPrice = addonPriceMap.get(item.addonId) || 0;
+        return {
+          bookingId,
+          addonId: item.addonId,
+          quantity: item.quantity,
+          unitPrice,
+          totalPrice: unitPrice * item.quantity,
+        };
+      }),
+    });
+  }
+
   private normalizeBookingStatusInput(
     value?: string | null,
   ): BookingStatus | undefined {
@@ -381,6 +458,19 @@ export class BookingService {
     return `BK-${id.slice(-8).toUpperCase()}`;
   }
 
+  private async ensureBranchActive(branchId: string) {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { id: true, isActive: true },
+    });
+    if (!branch) {
+      throw new NotFoundException('Branch not found');
+    }
+    if (!branch.isActive) {
+      throw new BadRequestException('Selected branch is inactive');
+    }
+  }
+
   private getMatchedFields(booking: any, search?: string) {
     const term = (search || '').trim().toLowerCase();
     if (!term) {
@@ -428,6 +518,20 @@ export class BookingService {
       booking.customerName ||
       `${booking.user?.firstName || ''} ${booking.user?.lastName || ''}`.trim() ||
       null;
+    const addonItems = Array.isArray(booking.addons)
+      ? booking.addons.map((item: any) => ({
+          id: item.id,
+          addonId: item.addonId,
+          name: item.addon?.name || null,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          totalPrice: item.totalPrice,
+        }))
+      : [];
+    const addonsTotal = addonItems.reduce(
+      (sum: number, item: any) => sum + Number(item.totalPrice || 0),
+      0,
+    );
 
     return {
       ...booking,
@@ -452,6 +556,8 @@ export class BookingService {
       roomName: booking.asset?.name || null,
       sessionId: booking.sessionId || null,
       partySize: booking.partySize || 1,
+      addons: addonItems,
+      addonsTotal,
       matchedFields: this.getMatchedFields(booking, search),
     };
   }
@@ -665,6 +771,7 @@ export class BookingService {
 
   async getAvailability(dto: GetAvailabilityDto): Promise<TimeSlot[]> {
     const { serviceId, branchId, date, resourceId } = dto;
+    await this.ensureBranchActive(branchId);
     const targetDate = new Date(date);
     const dayOfWeek = targetDate.getDay();
 
@@ -1303,6 +1410,7 @@ export class BookingService {
 
   async createBooking(dto: CreateBookingDto, userId: string) {
     const { serviceId, branchId, startTime, notes, sessionId } = dto;
+    await this.ensureBranchActive(branchId);
     const { staffId: preferredStaffId, roomId: preferredRoomId } =
       this.extractAssignmentPreference(dto);
 
@@ -1338,6 +1446,7 @@ export class BookingService {
         settings,
         preferredRoomId,
         dto.partySize,
+        dto.addons,
       );
     }
 
@@ -1389,10 +1498,28 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
       },
     });
 
-    return this.enrichBookingResponse(booking);
+    await this.applyBookingAddons(booking.id, serviceId, dto.addons);
+    const bookingWithAddons = await this.prisma.booking.findUnique({
+      where: { id: booking.id },
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        asset: true,
+        session: true,
+        addons: {
+          include: { addon: true },
+        },
+      },
+    });
+
+    return this.enrichBookingResponse(bookingWithAddons || booking);
   }
 
   /**
@@ -1411,6 +1538,7 @@ export class BookingService {
     settings?: any,
     preferredRoomId?: string | null,
     partySize?: number,
+    addons?: Array<{ addonId: string; quantity?: number }>,
   ) {
     // Fetch the session with its bookings
     const session = await (this.prisma as any).session.findUnique({
@@ -1501,10 +1629,28 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
       } as any,
     });
 
-    return this.enrichBookingResponse(booking);
+    await this.applyBookingAddons(booking.id, finalServiceId, addons);
+    const bookingWithAddons = await this.prisma.booking.findUnique({
+      where: { id: booking.id },
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        asset: true,
+        session: true,
+        addons: {
+          include: { addon: true },
+        },
+      } as any,
+    });
+
+    return this.enrichBookingResponse(bookingWithAddons || booking);
   }
 
   // --- Guest Booking ---
@@ -1518,6 +1664,7 @@ export class BookingService {
       customerEmail,
       customerPhone,
     } = dto;
+    await this.ensureBranchActive(branchId);
     const { staffId: preferredStaffId, roomId: preferredRoomId } =
       this.extractAssignmentPreference(dto);
 
@@ -1567,6 +1714,7 @@ export class BookingService {
         settings,
         preferredRoomId,
         dto.partySize,
+        dto.addons,
       );
     }
 
@@ -1619,10 +1767,28 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
       },
     });
 
-    return this.enrichBookingResponse(booking);
+    await this.applyBookingAddons(booking.id, serviceId, dto.addons);
+    const bookingWithAddons = await this.prisma.booking.findUnique({
+      where: { id: booking.id },
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        asset: true,
+        session: true,
+        addons: {
+          include: { addon: true },
+        },
+      },
+    });
+
+    return this.enrichBookingResponse(bookingWithAddons || booking);
   }
 
   // --- Reschedule Booking ---
@@ -1725,6 +1891,9 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
         user: {
           select: {
             id: true,
@@ -1988,6 +2157,9 @@ export class BookingService {
           resource: true,
           asset: true,
           session: true,
+          addons: {
+            include: { addon: true },
+          },
           user: {
             select: {
               id: true,
@@ -2049,6 +2221,9 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
         user: {
           select: {
             id: true,
@@ -2148,6 +2323,9 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
         user: {
           select: {
             id: true,
@@ -2180,6 +2358,9 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
         user: {
           select: {
             id: true,
@@ -2236,6 +2417,7 @@ export class BookingService {
       customerPhone,
       userId,
     } = dto;
+    await this.ensureBranchActive(branchId);
     const sessionId = (dto as any).sessionId;
     const { staffId: preferredStaffId, roomId: preferredRoomId } =
       this.extractAssignmentPreference(dto);
@@ -2263,6 +2445,7 @@ export class BookingService {
         settings,
         preferredRoomId,
         dto.partySize,
+        dto.addons,
       );
 
       if (
@@ -2305,6 +2488,9 @@ export class BookingService {
             resource: true,
             asset: true,
             session: true,
+            addons: {
+              include: { addon: true },
+            },
             user: {
               select: {
                 id: true,
@@ -2392,6 +2578,9 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        addons: {
+          include: { addon: true },
+        },
         user: {
           select: {
             id: true,
@@ -2404,6 +2593,30 @@ export class BookingService {
       },
     });
 
-    return this.enrichBookingResponse(created);
+    await this.applyBookingAddons(created.id, serviceId, dto.addons);
+    const createdWithAddons = await this.prisma.booking.findUnique({
+      where: { id: created.id },
+      include: {
+        service: true,
+        branch: true,
+        resource: true,
+        asset: true,
+        session: true,
+        addons: {
+          include: { addon: true },
+        },
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
+      },
+    });
+
+    return this.enrichBookingResponse(createdWithAddons || created);
   }
 }

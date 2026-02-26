@@ -618,6 +618,17 @@ export class BusinessService {
         const branchData = {
           name: branchName,
           address: fullAddress,
+          email: branch.email?.trim() || null,
+          city: branch.city?.trim() || null,
+          country: branch.country?.trim() || null,
+          formattedAddress: branch.formattedAddress?.trim() || null,
+          placeId: branch.placeId?.trim() || null,
+          timezone: branch.timezone?.trim() || profile.timezone?.trim() || null,
+          workingHours:
+            branch.workingHours && typeof branch.workingHours === 'object'
+              ? (branch.workingHours as any)
+              : null,
+          isActive: true,
           mobile: branch.phone?.trim() || null,
           latitude:
             branch.latitude !== undefined && branch.latitude !== null

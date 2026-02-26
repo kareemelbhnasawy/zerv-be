@@ -20,4 +20,9 @@ export class UserServicesController {
   findOne(@Param('id') id: string) {
     return this.serviceService.findOne(id);
   }
+
+  @Get(':id/addons')
+  listAddons(@Param('id') id: string) {
+    return this.serviceService.listAddons(id);
+  }
 }

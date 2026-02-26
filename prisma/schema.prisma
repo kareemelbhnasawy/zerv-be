@@ -29,6 +29,7 @@ model Admin {
   updatedAt               DateTime  @updatedAt
   businessId              String
   business                Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  createdReservations     TimeReservation[]
 }
 
 model Business {
@@ -58,12 +59,22 @@ model Business {
   changeRequest BusinessChangeRequest?
   settings      BusinessSettings?
   waitlistEntries WaitlistEntry[]
+  staffTimeOffs StaffTimeOff[]
+  timeReservations TimeReservation[]
 }
 
 model Branch {
   id         String              @id @default(cuid())
   name       String
   address    String?
+  email      String?
+  city       String?
+  country    String?
+  formattedAddress String?
+  placeId    String?
+  timezone   String?
+  workingHours Json?
+  isActive   Boolean             @default(true)
   mobile     String?             @unique
   latitude   Float?
   longitude  Float?
@@ -79,6 +90,8 @@ model Branch {
   exceptions ScheduleException[]
   bookings   Booking[]
   waitlistEntries WaitlistEntry[]
+  staffTimeOffs StaffTimeOff[]
+  timeReservations TimeReservation[]
 }
 
 model BusinessChangeRequest {
@@ -171,6 +184,7 @@ model Resource {
   assetAssignments ResourceAssignment[] @relation("AssetAssignments")
   sessions      Session[]           // For STATIC mode: pre-defined sessions
   waitlistEntries WaitlistEntry[]   @relation("WaitlistResource")
+  staffTimeOffEntries StaffTimeOff[] @relation("StaffTimeOffEntries")
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 }
@@ -184,6 +198,11 @@ model Service {
   taxRate               String?
   customTaxRate         Float?
   depositPercentage     Float?
+  bookingInterval       Int?
+  paddingTime           Int?
+  processingTime        Int?
+  parallelClients       Int?
+  clientSettings        Json?
   color                 String?
   duration              Int        // in minutes
   maxConcurrent         Int?
@@ -199,6 +218,7 @@ model Service {
   resourceRequirements  ServiceResourceRequirement[]
   sessions              Session[]  // For STATIC mode services
   waitlistEntries       WaitlistEntry[]
+  addons                ServiceAddon[]
   createdAt             DateTime   @default(now())
   updatedAt             DateTime   @updatedAt
 }
@@ -294,6 +314,53 @@ model ScheduleException {
   updatedAt  DateTime  @updatedAt
 }
 
+enum TimeOffApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model StaffTimeOff {
+  id             String                @id @default(cuid())
+  businessId     String
+  business       Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  staffId        String
+  staff          Resource              @relation("StaffTimeOffEntries", fields: [staffId], references: [id], onDelete: Cascade)
+  startTime      DateTime
+  endTime        DateTime
+  allDay         Boolean               @default(false)
+  reason         String?
+  note           String?
+  approvalStatus TimeOffApprovalStatus @default(PENDING)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([businessId, branchId, staffId, startTime, endTime])
+}
+
+model TimeReservation {
+  id              String    @id @default(cuid())
+  businessId      String
+  business        Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId        String
+  branch          Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  startTime       DateTime
+  endTime         DateTime
+  staffIds        String[]  @default([])
+  roomIds         String[]  @default([])
+  reason          String?
+  note            String?
+  rejectOverlaps  Boolean   @default(true)
+  createdByAdminId String?
+  createdByAdmin  Admin?    @relation(fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([businessId, branchId, startTime, endTime])
+}
+
 enum BookingStatus {
   PENDING
   NEEDS_CONFIRMATION
@@ -340,8 +407,40 @@ model Booking {
   customerEmail  String?
   customerPhone  String?
   bookedBy       String        @default("client")
+  addons         BookingAddon[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+}
+
+model ServiceAddon {
+  id          String       @id @default(cuid())
+  serviceId   String
+  service     Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  price       Float
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  bookings    BookingAddon[]
+
+  @@index([serviceId, isActive])
+}
+
+model BookingAddon {
+  id         String       @id @default(cuid())
+  bookingId  String
+  booking    Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  addonId    String
+  addon      ServiceAddon @relation(fields: [addonId], references: [id], onDelete: Cascade)
+  quantity   Int          @default(1)
+  unitPrice  Float
+  totalPrice Float
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@unique([bookingId, addonId])
+  @@index([addonId])
 }
 
 model User {

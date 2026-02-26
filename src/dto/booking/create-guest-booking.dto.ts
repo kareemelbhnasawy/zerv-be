@@ -6,7 +6,11 @@ import {
   IsNotEmpty,
   IsInt,
   Min,
+  IsArray,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+import { BookingAddonSelectionDto } from './booking-addon-selection.dto';
 
 export class CreateGuestBookingDto {
   @ApiProperty({ example: 'service-uuid' })
@@ -87,4 +91,14 @@ export class CreateGuestBookingDto {
   @IsInt()
   @Min(1)
   partySize?: number;
+
+  @ApiPropertyOptional({
+    type: [BookingAddonSelectionDto],
+    description: 'Optional selected service addons with quantities',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BookingAddonSelectionDto)
+  addons?: BookingAddonSelectionDto[];
 }

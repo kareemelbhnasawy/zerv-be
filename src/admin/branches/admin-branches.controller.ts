@@ -13,6 +13,7 @@ import { BranchService } from 'src/branch/branch.service';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CreateBranchDto } from 'src/dto/branch/create-branch.dto';
 import { UpdateBranchDto } from 'src/dto/branch/update-branch.dto';
+import { UpdateBranchStatusDto } from 'src/dto/branch/update-branch-status.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from 'src/auth/helper/roles.guard';
 import { Roles } from 'src/auth/helper/roles.decorator';
@@ -38,6 +39,15 @@ export class AdminBranchesController {
   @Patch()
   update(@Body() dto: UpdateBranchDto, @Req() req) {
     return this.branchService.update(dto, req.user);
+  }
+
+  @Patch(':id/status')
+  updateStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateBranchStatusDto,
+    @Req() req,
+  ) {
+    return this.branchService.updateStatus(id, dto.isActive, req.user);
   }
 
   @Delete(':id')

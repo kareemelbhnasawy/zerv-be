@@ -8,6 +8,7 @@ import {
   IsArray,
   ValidateNested,
   IsIn,
+  IsObject,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ServiceResourceRequirementDto } from './service-resource-requirement.dto';
@@ -84,6 +85,51 @@ export class UpdateServiceDto {
   @IsNumber()
   @Min(1)
   duration?: number;
+
+  @ApiPropertyOptional({
+    example: 30,
+    description: 'Booking interval in minutes (metadata)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  bookingInterval?: number;
+
+  @ApiPropertyOptional({
+    example: 10,
+    description: 'Padding/buffer time in minutes (metadata)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  paddingTime?: number;
+
+  @ApiPropertyOptional({
+    example: 15,
+    description: 'Processing/cleanup time in minutes (metadata)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  processingTime?: number;
+
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'Parallel clients supported by this service (metadata)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  parallelClients?: number;
+
+  @ApiPropertyOptional({
+    description: 'Optional client settings metadata',
+    type: 'object',
+    additionalProperties: true,
+  })
+  @IsOptional()
+  @IsObject()
+  clientSettings?: Record<string, any>;
 
   @ApiPropertyOptional({
     example: '#3498DB',

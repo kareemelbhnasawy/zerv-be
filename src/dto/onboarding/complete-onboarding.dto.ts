@@ -41,12 +41,12 @@ class OnboardingBusinessProfileDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  website?: string;
+  email?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  email?: string;
+  website?: string;
 }
 
 class OnboardingBranchDto {
@@ -118,7 +118,21 @@ class OnboardingBranchDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  email?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   timezone?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional per-branch working hours object',
+    type: 'object',
+    additionalProperties: true,
+  })
+  @IsOptional()
+  @IsObject()
+  workingHours?: Record<string, any>;
 
   @ApiPropertyOptional()
   @IsOptional()

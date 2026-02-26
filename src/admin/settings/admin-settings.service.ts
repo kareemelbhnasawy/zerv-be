@@ -376,4 +376,33 @@ export class AdminSettingsService {
 
     return this.upsertNormalizedSettings(businessId, { paymentSettings });
   }
+
+  async updateCalendarSettings(currentUser: any, data: any) {
+    const businessId = await this.getBusinessIdFromAdmin(currentUser);
+    const existing = await this.getRawSettings(businessId);
+
+    const calendarSettings = this.normalizeCalendarSettings(
+      this.mergeSection(existing?.calendarSettings, data),
+    );
+
+    return this.upsertNormalizedSettings(businessId, { calendarSettings });
+  }
+
+  async updateBrandingSettings(currentUser: any, data: any) {
+    const businessId = await this.getBusinessIdFromAdmin(currentUser);
+    const existing = await this.getRawSettings(businessId);
+
+    const brandingSettings = this.mergeSection(existing?.brandingSettings, data);
+
+    return this.upsertNormalizedSettings(businessId, { brandingSettings });
+  }
+
+  async updateCustomerSettings(currentUser: any, data: any) {
+    const businessId = await this.getBusinessIdFromAdmin(currentUser);
+    const existing = await this.getRawSettings(businessId);
+
+    const customerSettings = this.mergeSection(existing?.customerSettings, data);
+
+    return this.upsertNormalizedSettings(businessId, { customerSettings });
+  }
 }

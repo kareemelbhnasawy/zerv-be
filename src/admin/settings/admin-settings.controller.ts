@@ -146,4 +146,22 @@ export class AdminSettingsController {
   updatePaymentSettings(@Body() body: any, @Req() req) {
     return this.settingsService.updatePaymentSettings(req.user, body);
   }
+
+  @Patch('calendar')
+  @ApiOperation({ summary: 'Update calendar settings' })
+  updateCalendarSettings(@Body() body: any, @Req() req) {
+    return this.settingsService.updateCalendarSettings(req.user, body);
+  }
+
+  @Patch('branding')
+  @ApiOperation({ summary: 'Update branding settings' })
+  updateBrandingSettings(@Body() body: any, @Req() req) {
+    return this.settingsService.updateBrandingSettings(req.user, body);
+  }
+
+  @Patch('customer')
+  @ApiOperation({ summary: 'Update customer settings' })
+  updateCustomerSettings(@Body() body: any, @Req() req) {
+    return this.settingsService.updateCustomerSettings(req.user, body);
+  }
 }

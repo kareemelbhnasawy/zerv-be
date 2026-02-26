@@ -3,6 +3,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateServiceDto } from 'src/dto/service/create-service.dto';
 import { UpdateServiceDto } from 'src/dto/service/update-service.dto';
 import { MediaLibService } from 'src/media-lib/media-lib.service';
+import { CreateServiceAddonDto } from 'src/dto/service/create-service-addon.dto';
+import { UpdateServiceAddonDto } from 'src/dto/service/update-service-addon.dto';
 
 @Injectable()
 export class ServiceService {
@@ -98,7 +100,15 @@ export class ServiceService {
 
   async findAll() {
     const services = await this.prisma.service.findMany({
-      include: { categories: true, branches: true, resourceRequirements: true },
+      include: {
+        categories: true,
+        branches: true,
+        resourceRequirements: true,
+        addons: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
     });
     const res = await Promise.all(
       services.map(async (service) => {
@@ -121,6 +131,10 @@ export class ServiceService {
         branches: true,
         business: true,
         resourceRequirements: true,
+        addons: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
     if (!service) throw new NotFoundException('Service not found');
@@ -211,8 +225,120 @@ export class ServiceService {
         business: true,
         branches: true,
         resourceRequirements: true,
+        addons: true,
       },
     });
+  }
+
+  async listAddons(serviceId: string, options?: { includeInactive?: boolean }) {
+    const service = await this.prisma.service.findUnique({
+      where: { id: serviceId },
+      select: { id: true },
+    });
+    if (!service) {
+      throw new NotFoundException('Service not found');
+    }
+
+    return this.prisma.serviceAddon.findMany({
+      where: {
+        serviceId,
+        ...(options?.includeInactive ? {} : { isActive: true }),
+      },
+      orderBy: [{ isActive: 'desc' }, { createdAt: 'asc' }],
+    });
+  }
+
+  async createAddon(
+    serviceId: string,
+    dto: CreateServiceAddonDto,
+    currentUser: any,
+  ) {
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
+      select: { businessId: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const service = await this.prisma.service.findFirst({
+      where: { id: serviceId, businessId: admin.businessId },
+      select: { id: true },
+    });
+    if (!service) {
+      throw new NotFoundException(
+        'Service not found or does not belong to your business',
+      );
+    }
+
+    return this.prisma.serviceAddon.create({
+      data: {
+        serviceId,
+        name: dto.name.trim(),
+        description: dto.description?.trim() || null,
+        price: Number(dto.price),
+        isActive: dto.isActive ?? true,
+      },
+    });
+  }
+
+  async updateAddon(addonId: string, dto: UpdateServiceAddonDto, currentUser: any) {
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
+      select: { businessId: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const addon = await this.prisma.serviceAddon.findFirst({
+      where: {
+        id: addonId,
+        service: { businessId: admin.businessId },
+      },
+      select: { id: true },
+    });
+    if (!addon) {
+      throw new NotFoundException('Addon not found');
+    }
+
+    return this.prisma.serviceAddon.update({
+      where: { id: addonId },
+      data: {
+        name: dto.name?.trim(),
+        description:
+          dto.description !== undefined ? dto.description?.trim() || null : undefined,
+        price: dto.price !== undefined ? Number(dto.price) : undefined,
+        isActive: dto.isActive,
+      },
+    });
+  }
+
+  async removeAddon(addonId: string, currentUser: any) {
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: currentUser.id },
+      select: { businessId: true },
+    });
+    if (!admin) {
+      throw new NotFoundException('Admin not found');
+    }
+
+    const addon = await this.prisma.serviceAddon.findFirst({
+      where: {
+        id: addonId,
+        service: { businessId: admin.businessId },
+      },
+      select: { id: true },
+    });
+    if (!addon) {
+      throw new NotFoundException('Addon not found');
+    }
+
+    await this.prisma.serviceAddon.delete({
+      where: { id: addonId },
+    });
+
+    return { message: 'Addon deleted successfully' };
   }
 
   async remove(id: string, currentUser: any) {

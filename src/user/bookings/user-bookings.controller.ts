@@ -8,6 +8,7 @@ import {
   Query,
   UseGuards,
   Req,
+  BadRequestException,
 } from '@nestjs/common';
 import { BookingService } from 'src/booking/booking.service';
 import {
@@ -23,6 +24,7 @@ import { GetAvailabilityDto } from 'src/dto/booking/get-availability.dto';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from 'src/auth/helper/roles.decorator';
 import { RolesGuard } from 'src/auth/helper/roles.guard';
+import { OptionalJwtAuthGuard } from 'src/auth/helper/optional-jwt-auth.guard';
 
 @ApiTags('Bookings')
 @Controller('bookings')
@@ -40,12 +42,34 @@ export class UserBookingsController {
     return this.bookingService.createGuestBooking(dto);
   }
 
-  @ApiBearerAuth('jwt')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('USER')
+  @UseGuards(OptionalJwtAuthGuard)
   @Post()
-  createBooking(@Body() dto: CreateBookingDto, @Req() req) {
-    return this.bookingService.createBooking(dto, req.user.id);
+  createBooking(@Body() dto: CreateBookingDto, @Req() req: any) {
+    if (req.user?.role === 'USER') {
+      return this.bookingService.createBooking(dto, req.user.id);
+    }
+
+    if (!dto.customerName || !dto.customerEmail) {
+      throw new BadRequestException(
+        'customerName and customerEmail are required for guest booking',
+      );
+    }
+
+    return this.bookingService.createGuestBooking({
+      serviceId: dto.serviceId,
+      branchId: dto.branchId,
+      resourceId: dto.resourceId,
+      staffId: dto.staffId,
+      roomId: dto.roomId,
+      sessionId: dto.sessionId,
+      startTime: dto.startTime,
+      notes: dto.notes,
+      customerName: dto.customerName,
+      customerEmail: dto.customerEmail,
+      customerPhone: dto.customerPhone,
+      partySize: dto.partySize,
+      addons: dto.addons,
+    });
   }
 
   @ApiBearerAuth('jwt')
