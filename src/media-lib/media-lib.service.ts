@@ -122,6 +122,36 @@ export class MediaLibService {
     return signedUrl;
   }
 
+  async getSystemAssetPublicFile(
+    id: string,
+  ): Promise<{ buffer: Buffer; mimeType: string } | null> {
+    if (!id) return null;
+
+    const assetFile = await this.prisma.assetFile.findFirst({
+      where: { id, ownerType: 'SYSTEM' },
+    });
+    if (!assetFile) return null;
+
+    const s3Key = `${assetFile.ownerType}/${assetFile.id}${assetFile.fileExtension}`;
+    const result = await this.s3.send(
+      new GetObjectCommand({
+        Bucket: process.env.AWS_BUCKET_NAME,
+        Key: s3Key,
+      }),
+    );
+
+    const body = result.Body as any;
+    if (!body || typeof body.transformToByteArray !== 'function') {
+      return null;
+    }
+
+    const bytes = await body.transformToByteArray();
+    return {
+      buffer: Buffer.from(bytes),
+      mimeType: result.ContentType || assetFile.mimeType || 'application/octet-stream',
+    };
+  }
+
   async deleteAssetFile(assetFileId: string, currentUser: any) {
     const assetFile = await this.prisma.assetFile.delete({
       where: { id: assetFileId, ownerId: currentUser.id },

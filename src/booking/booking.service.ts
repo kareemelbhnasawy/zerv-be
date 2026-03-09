@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { BookingStatus, PaymentStatus } from '@prisma/client';
@@ -12,6 +13,9 @@ import { CreateAdminBookingDto } from 'src/dto/booking/create-admin-booking.dto'
 import { RescheduleBookingDto } from 'src/dto/booking/reschedule-booking.dto';
 import { GetAvailabilityDto } from 'src/dto/booking/get-availability.dto';
 import { UpdateBookingDto } from 'src/dto/booking/update-booking.dto';
+import { MailService } from 'src/mail/mail.service';
+import { NotificationService } from 'src/notification/notification.service';
+import { PushNotificationService } from 'src/notification/push-notification.service';
 
 export interface TimeSlot {
   startTime: string;
@@ -30,7 +34,14 @@ export interface TimeSlot {
 
 @Injectable()
 export class BookingService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(BookingService.name);
+
+  constructor(
+    private prisma: PrismaService,
+    private mailService: MailService,
+    private notificationService: NotificationService,
+    private pushNotificationService: PushNotificationService,
+  ) {}
 
   /**
    * Fetch business settings for a given branch.
@@ -458,6 +469,348 @@ export class BookingService {
     return `BK-${id.slice(-8).toUpperCase()}`;
   }
 
+  private humanizeToken(value?: string | null) {
+    if (!value) return 'N/A';
+    return String(value)
+      .toLowerCase()
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+  }
+
+  private formatBookingDateTime(value: Date | string, timezone: string) {
+    const date = value instanceof Date ? value : new Date(value);
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        weekday: 'long',
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: timezone,
+      }).format(date);
+    } catch {
+      return date.toISOString();
+    }
+  }
+
+  private buildBookingEmailContext(booking: any, business: any) {
+    const timezone = business?.timezone || 'UTC';
+    const startTimeLabel = this.formatBookingDateTime(booking.startTime, timezone);
+    const durationMinutes = Math.max(
+      1,
+      Math.round(
+        (new Date(booking.endTime).getTime() -
+          new Date(booking.startTime).getTime()) /
+          60000,
+      ),
+    );
+    const customerName =
+      booking.customerName ||
+      `${booking.user?.firstName || ''} ${booking.user?.lastName || ''}`.trim() ||
+      'Customer';
+    const paymentMethod =
+      this.toFrontendPaymentMethod(booking.paymentMethod) || booking.paymentMethod;
+
+    return {
+      bookingReference: this.buildBookingReference(booking.id),
+      businessName: business?.name || 'Business',
+      branchName: booking.branch?.name || 'N/A',
+      branchAddress: booking.branch?.address || 'N/A',
+      serviceName: booking.service?.name || 'Service',
+      sessionName: booking.session?.name || null,
+      staffName: booking.resource?.name || null,
+      roomName: booking.asset?.name || null,
+      customerName,
+      customerEmail: booking.customerEmail || booking.user?.email || null,
+      customerPhone: booking.customerPhone || booking.user?.mobile || null,
+      startTimeLabel,
+      timezoneLabel: timezone,
+      durationLabel: `${durationMinutes} minutes`,
+      partySize: booking.partySize || 1,
+      statusLabel: this.humanizeToken(booking.status),
+      paymentStatusLabel: this.humanizeToken(booking.paymentStatus),
+      paymentMethodLabel: paymentMethod
+        ? this.humanizeToken(paymentMethod)
+        : 'Not specified',
+      paymentReference: booking.paymentReference || null,
+      notes: booking.notes || null,
+    };
+  }
+
+  private async sendBookingCreatedEmails(booking: any, settings?: any) {
+    try {
+      const businessId = booking.branch?.businessId;
+      if (!businessId) {
+        return;
+      }
+
+      const [business, admins] = await Promise.all([
+        this.prisma.business.findUnique({
+          where: { id: businessId },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            timezone: true,
+          },
+        }),
+        this.prisma.admin.findMany({
+          where: { businessId, verified: true },
+          select: { email: true },
+        }),
+      ]);
+
+      if (!business) {
+        return;
+      }
+
+      const context = this.buildBookingEmailContext(booking, business);
+      const customerRecipient = context.customerEmail;
+      const businessEmailEnabled =
+        settings?.notificationSettings?.newBookingAlert?.email !== false;
+
+      const businessRecipients = Array.from(
+        new Set(
+          [...admins.map((admin) => admin.email), business.email]
+            .filter((email): email is string => Boolean(email))
+            .map((email) => email.toLowerCase()),
+        ),
+      );
+
+      const tasks: Promise<void>[] = [];
+      if (customerRecipient) {
+        tasks.push(
+          this.mailService.sendBookingConfirmationEmail(customerRecipient, context),
+        );
+      }
+      if (businessEmailEnabled) {
+        for (const recipient of businessRecipients) {
+          tasks.push(
+            this.mailService.sendBookingBusinessAlertEmail(recipient, context),
+          );
+        }
+      }
+
+      const results = await Promise.allSettled(tasks);
+      const failures = results.filter((result) => result.status === 'rejected');
+      if (failures.length > 0) {
+        this.logger.warn(
+          `Booking ${booking.id} created but ${failures.length} email(s) failed to send`,
+        );
+      }
+    } catch (error: any) {
+      // Booking must not fail if email dispatch fails.
+      this.logger.warn(
+        `Booking ${booking.id} created but email dispatch failed: ${error?.message || error}`,
+      );
+    }
+  }
+
+  private didTransitionToCancelled(
+    previousStatus: BookingStatus | string | null | undefined,
+    nextStatus: BookingStatus | string | null | undefined,
+  ) {
+    const prev = String(previousStatus || '').toUpperCase();
+    const next = String(nextStatus || '').toUpperCase();
+    return prev !== BookingStatus.CANCELLED && next === BookingStatus.CANCELLED;
+  }
+
+  private toUtcLabel(dateInput: Date | string) {
+    const date = new Date(dateInput);
+    const year = date.getUTCFullYear();
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(date.getUTCDate()).padStart(2, '0');
+    const hours = String(date.getUTCHours()).padStart(2, '0');
+    const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
+  }
+
+  private buildBookingClickAction(
+    bookingId: string,
+    recipientType: 'customer' | 'business',
+  ) {
+    const sharedBase = process.env.PUSH_BOOKING_CLICK_ACTION_BASE || '';
+    const recipientBase =
+      recipientType === 'business'
+        ? process.env.PUSH_ADMIN_BOOKING_CLICK_ACTION_BASE || ''
+        : process.env.PUSH_CUSTOMER_BOOKING_CLICK_ACTION_BASE || '';
+
+    const base = (
+      recipientBase ||
+      sharedBase ||
+      process.env.PUBLIC_APP_DOMAIN ||
+      'https://zerv.app'
+    ).replace(/\/+$/, '');
+
+    const defaultPath =
+      recipientType === 'business'
+        ? `/en/apps/bookly/bookings/${bookingId}`
+        : `/bookings/${bookingId}`;
+
+    return `${base}${defaultPath}`;
+  }
+
+  private buildCancellationPushData(
+    booking: any,
+    businessId: string,
+    recipientType: 'customer' | 'business',
+  ) {
+    const bookingId = String(booking.id || '');
+    const clickAction = this.buildBookingClickAction(bookingId, recipientType);
+
+    return {
+      type: 'BOOKING_CANCELLED',
+      bookingId,
+      businessId: String(businessId || ''),
+      branchId: String(booking.branchId || ''),
+      serviceId: String(booking.serviceId || ''),
+      startTime: booking.startTime
+        ? new Date(booking.startTime).toISOString()
+        : new Date().toISOString(),
+      status: BookingStatus.CANCELLED,
+      click_action: clickAction,
+    };
+  }
+
+  private getBookingCustomerName(booking: any) {
+    if (booking.customerName) {
+      return booking.customerName;
+    }
+    const fullName = `${booking.user?.firstName || ''} ${booking.user?.lastName || ''}`.trim();
+    return fullName || 'Customer';
+  }
+
+  private getCancellationMessageContext(booking: any, businessName: string) {
+    const serviceName = booking.service?.name || 'booking';
+    const when = this.toUtcLabel(booking.startTime);
+    const customerName = this.getBookingCustomerName(booking);
+
+    return {
+      customerTitle: 'Booking cancelled',
+      customerBody: `Your ${serviceName} on ${when} at ${businessName} was cancelled.`,
+      businessTitle: 'Booking cancelled',
+      businessBody: `${customerName} cancelled ${serviceName} on ${when}.`,
+    };
+  }
+
+  private async dispatchCancellationPushIfNeeded(
+    previousStatus: BookingStatus | string | null | undefined,
+    booking: any,
+  ) {
+    if (!this.didTransitionToCancelled(previousStatus, booking?.status)) {
+      return;
+    }
+
+    try {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id: booking.branchId },
+        select: {
+          id: true,
+          businessId: true,
+        },
+      });
+
+      if (!branch?.businessId) {
+        return;
+      }
+
+      const settings = await this.getBusinessSettings(booking.branchId);
+      const pushEnabled =
+        settings?.notificationSettings?.cancellationAlert?.push === true;
+      if (!pushEnabled) {
+        return;
+      }
+
+      const business = await this.prisma.business.findUnique({
+        where: { id: branch.businessId },
+        select: { id: true, name: true },
+      });
+      const businessName = business?.name || 'the business';
+      const message = this.getCancellationMessageContext(booking, businessName);
+      const customerData = this.buildCancellationPushData(
+        booking,
+        branch.businessId,
+        'customer',
+      );
+      const businessData = this.buildCancellationPushData(
+        booking,
+        branch.businessId,
+        'business',
+      );
+
+      const tasks: Promise<any>[] = [];
+
+      if (booking.userId) {
+        const customerTokens = await this.notificationService.getActiveTokensForUser(
+          booking.userId,
+        );
+        if (customerTokens.length > 0) {
+          tasks.push(
+            this.pushNotificationService.sendToPushTokens(
+              customerTokens,
+              {
+                title: message.customerTitle,
+                body: message.customerBody,
+                data: customerData,
+              },
+              {
+                bookingId: booking.id,
+                recipientType: 'customer',
+              },
+            ),
+          );
+        }
+
+        tasks.push(
+          this.notificationService.createUserNotification(
+            booking.userId,
+            message.customerTitle,
+            message.customerBody,
+            'BOOKING',
+          ),
+        );
+      }
+
+      const businessTokens =
+        await this.notificationService.getActiveTokensForBusinessAdmins(
+          branch.businessId,
+        );
+      if (businessTokens.length > 0) {
+        tasks.push(
+          this.pushNotificationService.sendToPushTokens(
+            businessTokens,
+            {
+              title: message.businessTitle,
+              body: message.businessBody,
+              data: businessData,
+            },
+            {
+              bookingId: booking.id,
+              recipientType: 'business',
+            },
+          ),
+        );
+      }
+
+      tasks.push(
+        this.notificationService.createBusinessNotification(
+          branch.businessId,
+          message.businessTitle,
+          message.businessBody,
+          'BOOKING',
+        ),
+      );
+
+      await Promise.allSettled(tasks);
+    } catch (error: any) {
+      this.logger.warn(
+        `Cancellation push dispatch failed for booking ${booking?.id}: ${error?.message || error}`,
+      );
+    }
+  }
+
   private async ensureBranchActive(branchId: string) {
     const branch = await this.prisma.branch.findUnique({
       where: { id: branchId },
@@ -501,7 +854,10 @@ export class BookingService {
     ) {
       fields.add('Email');
     }
-    if (booking.resource?.name?.toLowerCase().includes(term)) {
+    if (
+      booking.resource?.type === 'STAFF' &&
+      booking.resource?.name?.toLowerCase().includes(term)
+    ) {
       fields.add('Staff');
     }
     if (booking.service?.name?.toLowerCase().includes(term)) {
@@ -533,6 +889,9 @@ export class BookingService {
       0,
     );
 
+    const isStaffResource = booking.resource?.type === 'STAFF';
+    const isAssetResource = booking.resource?.type === 'ASSET';
+
     return {
       ...booking,
       bookingReference: this.buildBookingReference(booking.id),
@@ -550,10 +909,13 @@ export class BookingService {
       customerName,
       customerEmail: booking.customerEmail || booking.user?.email || null,
       customerPhone: booking.customerPhone || booking.user?.mobile || null,
-      staffId: booking.resourceId || null,
-      staffName: booking.resource?.name || null,
-      roomId: booking.assetId || null,
-      roomName: booking.asset?.name || null,
+      staffId: isStaffResource ? booking.resourceId || null : null,
+      staffName: isStaffResource ? booking.resource?.name || null : null,
+      roomId:
+        booking.assetId ||
+        (isAssetResource ? (booking.resourceId as string | null) : null),
+      roomName:
+        booking.asset?.name || (isAssetResource ? booking.resource?.name || null : null),
       sessionId: booking.sessionId || null,
       partySize: booking.partySize || 1,
       addons: addonItems,
@@ -767,6 +1129,103 @@ export class BookingService {
     }
 
     return matchingSlot.resourceId;
+  }
+
+  private async getServiceBookingModel(
+    serviceId: string,
+    branchId: string,
+  ): Promise<'STAFF' | 'ASSET_ONLY'> {
+    const [staffCount, assetCount] = await Promise.all([
+      this.prisma.resource.count({
+        where: {
+          branchId,
+          type: 'STAFF',
+          isActive: true,
+          services: { some: { id: serviceId } },
+        },
+      }),
+      this.prisma.resource.count({
+        where: {
+          branchId,
+          type: 'ASSET',
+          isActive: true,
+          services: { some: { id: serviceId } },
+        },
+      }),
+    ]);
+
+    if (staffCount > 0) {
+      return 'STAFF';
+    }
+    if (assetCount > 0) {
+      return 'ASSET_ONLY';
+    }
+
+    throw new NotFoundException(
+      'No resources available for this service at this branch',
+    );
+  }
+
+  private async resolveAssetOnlySlot(
+    serviceId: string,
+    branchId: string,
+    startDateTime: Date,
+    serviceDuration: number,
+    preferredRoomId?: string | null,
+  ) {
+    const endDateTime = new Date(
+      startDateTime.getTime() + serviceDuration * 60000,
+    );
+
+    if (preferredRoomId) {
+      const preferred = await this.prisma.resource.findFirst({
+        where: {
+          id: preferredRoomId,
+          branchId,
+          type: 'ASSET',
+          isActive: true,
+          services: { some: { id: serviceId } },
+        },
+      });
+      if (!preferred) {
+        throw new BadRequestException(
+          'Selected room is not linked to this service at the selected branch',
+        );
+      }
+
+      const available = await this.findAvailableAssetById(
+        preferredRoomId,
+        startDateTime,
+        endDateTime,
+      );
+      if (!available) {
+        throw new ConflictException(
+          'Selected room is not available for the requested time slot',
+        );
+      }
+
+      return preferredRoomId;
+    }
+
+    const date = startDateTime.toISOString().split('T')[0];
+    const availability = await this.getAvailability({
+      serviceId,
+      branchId,
+      date,
+    });
+    const slot = availability.find(
+      (item) =>
+        !item.sessionId &&
+        item.resourceType === 'ASSET' &&
+        item.resourceId &&
+        new Date(item.startTime).getTime() === startDateTime.getTime(),
+    );
+
+    if (!slot?.resourceId) {
+      throw new ConflictException('No available room for the requested time slot');
+    }
+
+    return slot.resourceId;
   }
 
   async getAvailability(dto: GetAvailabilityDto): Promise<TimeSlot[]> {
@@ -1433,7 +1892,7 @@ export class BookingService {
 
     // If sessionId is provided, this is a STATIC mode booking
     if (sessionId) {
-      return this.createStaticModeBooking(
+      const created = await this.createStaticModeBooking(
         sessionId,
         serviceId,
         branchId,
@@ -1448,32 +1907,51 @@ export class BookingService {
         dto.partySize,
         dto.addons,
       );
+      await this.sendBookingCreatedEmails(created, settings);
+      return created;
     }
 
-    if (preferredStaffId) {
-      await this.ensureDynamicResource(preferredStaffId, startDateTime);
-    }
-
-    const assignedResourceId = await this.resolveBookableStaffSlot(
-      serviceId,
-      branchId,
-      startDateTime,
-      preferredStaffId,
-    );
-
+    const bookingModel = await this.getServiceBookingModel(serviceId, branchId);
+    let assignedResourceId: string | null = null;
+    let assignedAssetId: string | null = null;
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
 
-    const requirements = (service as any).resourceRequirements || [];
-    const assignedAssetId = await this.resolveAssetAssignment({
-      branchId,
-      staffId: assignedResourceId,
-      preferredRoomId,
-      startTime: startDateTime,
-      endTime: endDateTime,
-      requirements,
-    });
+    if (bookingModel === 'STAFF') {
+      if (preferredStaffId) {
+        await this.ensureDynamicResource(preferredStaffId, startDateTime);
+      }
+      assignedResourceId = await this.resolveBookableStaffSlot(
+        serviceId,
+        branchId,
+        startDateTime,
+        preferredStaffId,
+      );
+
+      const requirements = (service as any).resourceRequirements || [];
+      assignedAssetId = await this.resolveAssetAssignment({
+        branchId,
+        staffId: assignedResourceId,
+        preferredRoomId,
+        startTime: startDateTime,
+        endTime: endDateTime,
+        requirements,
+      });
+    } else {
+      if (preferredStaffId) {
+        throw new BadRequestException(
+          'This service is asset-based and does not require staff selection',
+        );
+      }
+      assignedAssetId = await this.resolveAssetOnlySlot(
+        serviceId,
+        branchId,
+        startDateTime,
+        service.duration,
+        preferredRoomId,
+      );
+    }
 
     const initialStatus = this.getInitialBookingStatus(bookingPolicies);
     const booking = await this.prisma.booking.create({
@@ -1498,6 +1976,15 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         addons: {
           include: { addon: true },
         },
@@ -1513,13 +2000,24 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         addons: {
           include: { addon: true },
         },
       },
     });
 
-    return this.enrichBookingResponse(bookingWithAddons || booking);
+    const finalBooking = bookingWithAddons || booking;
+    await this.sendBookingCreatedEmails(finalBooking, settings);
+    return this.enrichBookingResponse(finalBooking);
   }
 
   /**
@@ -1594,14 +2092,26 @@ export class BookingService {
       throw new NotFoundException('Service not found for the selected session');
     }
 
-    const assignedAssetId = await this.resolveAssetAssignment({
-      branchId,
-      staffId: session.resourceId,
-      preferredRoomId,
-      startTime: sessionStartTime,
-      endTime: sessionEndTime,
-      requirements: (finalService as any).resourceRequirements || [],
-    });
+    let sessionResourceId: string | null = session.resourceId;
+    let assignedAssetId: string | null = null;
+    if (session.resource?.type === 'ASSET') {
+      if (preferredRoomId && preferredRoomId !== session.resourceId) {
+        throw new BadRequestException(
+          'Selected room does not match the selected session resource',
+        );
+      }
+      sessionResourceId = null;
+      assignedAssetId = session.resourceId;
+    } else {
+      assignedAssetId = await this.resolveAssetAssignment({
+        branchId,
+        staffId: session.resourceId,
+        preferredRoomId,
+        startTime: sessionStartTime,
+        endTime: sessionEndTime,
+        requirements: (finalService as any).resourceRequirements || [],
+      });
+    }
 
     const bookingPolicies = settings?.bookingPolicies || {};
     const initialStatus = this.getInitialBookingStatus(bookingPolicies);
@@ -1611,7 +2121,7 @@ export class BookingService {
         userId,
         serviceId: finalServiceId,
         branchId,
-        resourceId: session.resourceId,
+        resourceId: sessionResourceId,
         assetId: assignedAssetId,
         sessionId: session.id,
         startTime: sessionStartTime,
@@ -1629,6 +2139,15 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         addons: {
           include: { addon: true },
         },
@@ -1644,6 +2163,15 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         addons: {
           include: { addon: true },
         },
@@ -1701,7 +2229,7 @@ export class BookingService {
 
     // If sessionId is provided, this is a STATIC mode booking
     if ((dto as any).sessionId) {
-      return this.createStaticModeBooking(
+      const created = await this.createStaticModeBooking(
         (dto as any).sessionId,
         serviceId,
         branchId,
@@ -1716,32 +2244,51 @@ export class BookingService {
         dto.partySize,
         dto.addons,
       );
+      await this.sendBookingCreatedEmails(created, settings);
+      return created;
     }
 
-    if (preferredStaffId) {
-      await this.ensureDynamicResource(preferredStaffId, startDateTime);
-    }
-
-    const assignedResourceId = await this.resolveBookableStaffSlot(
-      serviceId,
-      branchId,
-      startDateTime,
-      preferredStaffId,
-    );
-
+    const bookingModel = await this.getServiceBookingModel(serviceId, branchId);
+    let assignedResourceId: string | null = null;
+    let assignedAssetId: string | null = null;
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
 
-    const requirements = (service as any).resourceRequirements || [];
-    const assignedAssetId = await this.resolveAssetAssignment({
-      branchId,
-      staffId: assignedResourceId,
-      preferredRoomId,
-      startTime: startDateTime,
-      endTime: endDateTime,
-      requirements,
-    });
+    if (bookingModel === 'STAFF') {
+      if (preferredStaffId) {
+        await this.ensureDynamicResource(preferredStaffId, startDateTime);
+      }
+      assignedResourceId = await this.resolveBookableStaffSlot(
+        serviceId,
+        branchId,
+        startDateTime,
+        preferredStaffId,
+      );
+
+      const requirements = (service as any).resourceRequirements || [];
+      assignedAssetId = await this.resolveAssetAssignment({
+        branchId,
+        staffId: assignedResourceId,
+        preferredRoomId,
+        startTime: startDateTime,
+        endTime: endDateTime,
+        requirements,
+      });
+    } else {
+      if (preferredStaffId) {
+        throw new BadRequestException(
+          'This service is asset-based and does not require staff selection',
+        );
+      }
+      assignedAssetId = await this.resolveAssetOnlySlot(
+        serviceId,
+        branchId,
+        startDateTime,
+        service.duration,
+        preferredRoomId,
+      );
+    }
 
     const initialStatus = this.getInitialBookingStatus(bookingPolicies);
 
@@ -1767,6 +2314,15 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         addons: {
           include: { addon: true },
         },
@@ -1782,13 +2338,24 @@ export class BookingService {
         resource: true,
         asset: true,
         session: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
         addons: {
           include: { addon: true },
         },
       },
     });
 
-    return this.enrichBookingResponse(bookingWithAddons || booking);
+    const finalBooking = bookingWithAddons || booking;
+    await this.sendBookingCreatedEmails(finalBooking, settings);
+    return this.enrichBookingResponse(finalBooking);
   }
 
   // --- Reschedule Booking ---
@@ -1855,27 +2422,47 @@ export class BookingService {
     );
     const { staffId: preferredStaffId, roomId: preferredRoomId } =
       this.extractAssignmentPreference(dto);
-    if (preferredStaffId) {
-      await this.ensureDynamicResource(preferredStaffId, newStart);
-    }
-
-    const newResourceId = await this.resolveBookableStaffSlot(
+    const bookingModel = await this.getServiceBookingModel(
       booking.serviceId,
       booking.branchId,
-      newStart,
-      preferredStaffId,
     );
-
+    let newResourceId: string | null = null;
     let newAssetId: string | null = booking.assetId;
-    const requirements = (booking.service as any).resourceRequirements || [];
-    newAssetId = await this.resolveAssetAssignment({
-      branchId: booking.branchId,
-      staffId: newResourceId,
-      preferredRoomId,
-      startTime: newStart,
-      endTime: newEnd,
-      requirements,
-    });
+
+    if (bookingModel === 'STAFF') {
+      if (preferredStaffId) {
+        await this.ensureDynamicResource(preferredStaffId, newStart);
+      }
+      newResourceId = await this.resolveBookableStaffSlot(
+        booking.serviceId,
+        booking.branchId,
+        newStart,
+        preferredStaffId,
+      );
+
+      const requirements = (booking.service as any).resourceRequirements || [];
+      newAssetId = await this.resolveAssetAssignment({
+        branchId: booking.branchId,
+        staffId: newResourceId,
+        preferredRoomId,
+        startTime: newStart,
+        endTime: newEnd,
+        requirements,
+      });
+    } else {
+      if (preferredStaffId) {
+        throw new BadRequestException(
+          'This service is asset-based and does not require staff selection',
+        );
+      }
+      newAssetId = await this.resolveAssetOnlySlot(
+        booking.serviceId,
+        booking.branchId,
+        newStart,
+        booking.service.duration,
+        preferredRoomId,
+      );
+    }
 
     const updated = await this.prisma.booking.update({
       where: { id: bookingId },
@@ -2011,6 +2598,12 @@ export class BookingService {
   async cancelBooking(bookingId: string, userId: string) {
     const booking = await this.prisma.booking.findFirst({
       where: { id: bookingId, userId },
+      select: {
+        id: true,
+        status: true,
+        branchId: true,
+        startTime: true,
+      },
     });
 
     if (!booking) {
@@ -2050,10 +2643,26 @@ export class BookingService {
       }
     }
 
-    return this.prisma.booking.update({
+    const updated = await this.prisma.booking.update({
       where: { id: bookingId },
       data: { status: 'CANCELLED' },
+      include: {
+        service: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            mobile: true,
+          },
+        },
+        branch: true,
+      },
     });
+
+    await this.dispatchCancellationPushIfNeeded(booking.status, updated);
+    return updated;
   }
 
   async getBusinessBookings(
@@ -2237,6 +2846,7 @@ export class BookingService {
       },
     });
 
+    await this.dispatchCancellationPushIfNeeded(booking.status, updated);
     return this.enrichBookingResponse(updated);
   }
 
@@ -2339,6 +2949,7 @@ export class BookingService {
       },
     });
 
+    await this.dispatchCancellationPushIfNeeded(booking.status, updated);
     return this.enrichBookingResponse(updated);
   }
 
@@ -2427,11 +3038,11 @@ export class BookingService {
       include: { resourceRequirements: true },
     });
     if (!service) throw new NotFoundException('Service not found');
+    const settings = await this.getBusinessSettings(branchId);
 
     const startDateTime = new Date(startTime);
 
     if (sessionId) {
-      const settings = await this.getBusinessSettings(branchId);
       const created = await this.createStaticModeBooking(
         sessionId,
         serviceId,
@@ -2502,36 +3113,56 @@ export class BookingService {
             },
           },
         });
+        await this.sendBookingCreatedEmails(updated, settings);
         return this.enrichBookingResponse(updated);
       }
 
+      await this.sendBookingCreatedEmails(created, settings);
       return created;
     }
 
-    if (preferredStaffId) {
-      await this.ensureDynamicResource(preferredStaffId, startDateTime);
-    }
-
-    const assignedResourceId = await this.resolveBookableStaffSlot(
-      serviceId,
-      branchId,
-      startDateTime,
-      preferredStaffId,
-    );
-
+    const bookingModel = await this.getServiceBookingModel(serviceId, branchId);
+    let assignedResourceId: string | null = null;
+    let assignedAssetId: string | null = null;
     const endDateTime = new Date(
       startDateTime.getTime() + service.duration * 60000,
     );
 
-    const requirements = (service as any).resourceRequirements || [];
-    const assignedAssetId = await this.resolveAssetAssignment({
-      branchId,
-      staffId: assignedResourceId,
-      preferredRoomId,
-      startTime: startDateTime,
-      endTime: endDateTime,
-      requirements,
-    });
+    if (bookingModel === 'STAFF') {
+      if (preferredStaffId) {
+        await this.ensureDynamicResource(preferredStaffId, startDateTime);
+      }
+
+      assignedResourceId = await this.resolveBookableStaffSlot(
+        serviceId,
+        branchId,
+        startDateTime,
+        preferredStaffId,
+      );
+
+      const requirements = (service as any).resourceRequirements || [];
+      assignedAssetId = await this.resolveAssetAssignment({
+        branchId,
+        staffId: assignedResourceId,
+        preferredRoomId,
+        startTime: startDateTime,
+        endTime: endDateTime,
+        requirements,
+      });
+    } else {
+      if (preferredStaffId) {
+        throw new BadRequestException(
+          'This service is asset-based and does not require staff selection',
+        );
+      }
+      assignedAssetId = await this.resolveAssetOnlySlot(
+        serviceId,
+        branchId,
+        startDateTime,
+        service.duration,
+        preferredRoomId,
+      );
+    }
 
     const normalizedPaymentStatus = this.normalizePaymentStatusInput(
       dto.paymentStatus,
@@ -2617,6 +3248,8 @@ export class BookingService {
       },
     });
 
-    return this.enrichBookingResponse(createdWithAddons || created);
+    const finalBooking = createdWithAddons || created;
+    await this.sendBookingCreatedEmails(finalBooking, settings);
+    return this.enrichBookingResponse(finalBooking);
   }
 }

@@ -15,9 +15,10 @@ import { ServiceService } from 'src/service/service.service';
 import { BookingService } from 'src/booking/booking.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { OptionalJwtAuthGuard } from 'src/auth/helper/optional-jwt-auth.guard';
+import { NotificationModule } from 'src/notification/notification.module';
 
 @Module({
-  imports: [AuthHelperModule, MailModule, MediaLibModule],
+  imports: [AuthHelperModule, MailModule, MediaLibModule, NotificationModule],
   controllers: [
     UserAuthController,
     UserCategoriesController,

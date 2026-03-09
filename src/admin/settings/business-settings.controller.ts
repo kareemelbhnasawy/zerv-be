@@ -58,7 +58,11 @@ export class BusinessSettingsController {
   }
 
   @Patch('notifications')
-  @ApiOperation({ summary: 'Update notification settings' })
+  @ApiOperation({
+    summary: 'Update notification settings',
+    description:
+      'When cancellationAlert.push is true, booking cancellations trigger push notifications for customer and business recipients (if push tokens exist).',
+  })
   @ApiBody({
     schema: {
       type: 'object',

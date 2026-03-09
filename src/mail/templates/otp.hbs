@@ -1,92 +1,58 @@
-<html lang='en'>
+<!doctype html>
+<html lang="en">
   <head>
-    <meta charset='UTF-8' />
-    <meta name='viewport' content='width=device-width, initial-scale=1.0' />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Your One-Time Password</title>
-    <style>
-      /* General resets */
-      body,
-      table,
-      td,
-      a {
-        margin: 0;
-        padding: 0;
-        text-decoration: none;
-      }
-      body {
-        background-color: #e0e0e0;
-        font-family: Arial, Helvetica, sans-serif;
-      }
-      .email-container {
-        max-width: 600px;
-        margin: 0 auto;
-        background-color: #ffffff;
-        border-radius: 8px;
-        overflow: hidden;
-      }
-      .header {
-        background-color: #00b3a1;
-        color: #ffffff;
-        padding: 24px;
-        text-align: center;
-        font-size: 24px;
-        font-weight: bold;
-      }
-      .content {
-        padding: 32px 24px;
-        color: #333333;
-        text-align: center;
-      }
-      .otp-box {
-        display: inline-block;
-        background-color: #00b3a1;
-        color: #ffffff;
-        font-size: 32px;
-        letter-spacing: 6px;
-        padding: 16px 24px;
-        margin: 24px 0;
-        border-radius: 6px;
-        font-weight: bold;
-      }
-      .footer {
-        padding: 20px;
-        text-align: center;
-        font-size: 12px;
-        color: #666666;
-      }
-    </style>
   </head>
-  <body>
-    <table role='presentation' width='100%' cellspacing='0' cellpadding='0'>
+  <body style="margin:0;padding:0;background:#eef3f1;font-family:Arial,Helvetica,sans-serif;color:#13322a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#eef3f1;padding:28px 14px;">
       <tr>
-        <td align='center'>
-          <div class='email-container'>
-            <!-- Header -->
-            <div class='header'>
-              Zerv - Your One-Time Password
-            </div>
-
-            <!-- Content -->
-            <div class='content'>
-              <p>Hello {{name}},</p>
-              <p>Use the following One-Time Password to complete your flow:</p>
-
-              <div class='otp-box'>
-                {{otp}}
-              </div>
-
-              <p>This code will expire in
-                {{CODE_EXPIRY_MIN}}
-                minutes. at
-                {{expiresIn}}</p>
-              <p>If you didn’t request this, you can safely ignore this email.</p>
-            </div>
-
-            <!-- Footer -->
-            <div class='footer'>
-              &copy; Zerv. All rights reserved.
-            </div>
-          </div>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:#ffffff;border:1px solid #d8e5e1;border-radius:14px;overflow:hidden;">
+            <tr>
+              <td style="background:linear-gradient(135deg, #0a2c24, #0f4a3b);padding:22px 24px 18px;text-align:center;">
+                {{#if logoSrc}}
+                  <img src="{{{logoSrc}}}" alt="{{brandName}}" width="64" height="64" style="display:block;margin:0 auto 12px;border-radius:14px;" />
+                {{/if}}
+                <div style="font-size:24px;line-height:1.2;font-weight:700;color:#ffffff;">Your verification code</div>
+                <div style="margin-top:8px;font-size:14px;line-height:1.45;color:#d5ece6;">Secure sign-in for your {{brandName}} account</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px 24px 12px;">
+                <p style="margin:0 0 12px;font-size:16px;line-height:1.5;color:#173e34;">Hi {{name}},</p>
+                <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#365f53;">Use this one-time password to continue:</p>
+                <table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 20px;">
+                  <tr>
+                    <td style="background:#0a2c24;border-radius:12px;border:1px solid #1c5b4a;padding:16px 26px;text-align:center;">
+                      <span style="display:inline-block;font-size:34px;line-height:1;letter-spacing:7px;font-weight:800;color:#ffffff;">{{otp}}</span>
+                    </td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4faf8;border:1px solid #d5e9e2;border-radius:10px;margin-bottom:16px;">
+                  <tr>
+                    <td style="padding:12px 14px;font-size:13px;line-height:1.6;color:#2f5b4e;">
+                      <strong style="color:#163e34;">Expires in:</strong>
+                      {{CODE_EXPIRY_MIN}}
+                      minutes<br />
+                      <strong style="color:#163e34;">Valid until:</strong>
+                      {{expiresIn}}
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#4d6b63;">Do not share this code with anyone. {{brandName}} support will never ask for it.</p>
+                <p style="margin:0 0 2px;font-size:13px;line-height:1.6;color:#4d6b63;">If you did not request this, you can ignore this email.</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 24px 22px;border-top:1px solid #e4efec;font-size:12px;line-height:1.5;color:#5a756d;text-align:center;">
+                &copy;
+                {{brandName}}
+                . All rights reserved.
+              </td>
+            </tr>
+          </table>
         </td>
       </tr>
     </table>

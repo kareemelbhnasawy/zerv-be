@@ -284,8 +284,8 @@ export class StaffService {
   }
 
   /**
-   * Handle booking mode transition (STATIC <-> DYNAMIC)
-   * Mode change takes effect after the latest existing booking end or at specified date
+   * Handle booking mode transition (STATIC <-> DYNAMIC).
+   * Earliest transition is start of the next UTC day after the latest existing booking day.
    */
   private async handleBookingModeTransition(
     staff: BookingModeState,
@@ -295,6 +295,9 @@ export class StaffService {
     const now = new Date();
     const latestExistingBookingEnd =
       await this.getLatestExistingBookingEndForStaff(staff.id);
+    const minimumEffectiveDate = latestExistingBookingEnd
+      ? this.getNextDayStartUtc(latestExistingBookingEnd)
+      : null;
 
     // Determine the effective date
     let effectiveDate: Date;
@@ -304,17 +307,17 @@ export class StaffService {
       if (Number.isNaN(requested.getTime())) {
         throw new BadRequestException('Invalid bookingModeEffectiveDate');
       }
-      // Must be after the last booking
-      if (latestExistingBookingEnd && requested < latestExistingBookingEnd) {
+      // Must be on or after next day start following the latest booking day
+      if (minimumEffectiveDate && requested < minimumEffectiveDate) {
         throw new BadRequestException(
-          `Booking mode change cannot take effect before ${latestExistingBookingEnd.toISOString()}. ` +
-          `There are existing bookings until that date.`,
+          `Booking mode change cannot take effect before ${minimumEffectiveDate.toISOString()}. ` +
+            `There are existing bookings on the latest day.`,
         );
       }
       effectiveDate = requested;
-    } else if (latestExistingBookingEnd) {
-      // Default: immediately after latest existing booking end
-      effectiveDate = new Date(latestExistingBookingEnd);
+    } else if (minimumEffectiveDate) {
+      // Default: start of next day after latest existing booking day
+      effectiveDate = minimumEffectiveDate;
     } else {
       // No future bookings - can change immediately
       return {
@@ -636,6 +639,13 @@ export class StaffService {
       directBooking?.endTime ?? null,
       sessionBooking?.endTime ?? null,
     );
+  }
+
+  private getNextDayStartUtc(date: Date): Date {
+    const next = new Date(date);
+    next.setUTCHours(0, 0, 0, 0);
+    next.setUTCDate(next.getUTCDate() + 1);
+    return next;
   }
 
   /**

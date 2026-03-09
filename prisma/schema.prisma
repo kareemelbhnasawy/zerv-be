@@ -30,6 +30,7 @@ model Admin {
   businessId              String
   business                Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
   createdReservations     TimeReservation[]
+  pushTokens              PushToken[]
 }
 
 model Business {
@@ -61,6 +62,7 @@ model Business {
   waitlistEntries WaitlistEntry[]
   staffTimeOffs StaffTimeOff[]
   timeReservations TimeReservation[]
+  pushTokens      PushToken[]
 }
 
 model Branch {
@@ -460,6 +462,7 @@ model User {
   waitlistEntries         WaitlistEntry[]
   reviews                 Review[]
   profilePhoto            String?
+  pushTokens              PushToken[]
 }
 
 enum WaitlistStatus {
@@ -573,6 +576,43 @@ model Notification {
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+enum PushPlatform {
+  WEB
+  IOS
+  ANDROID
+}
+
+enum PushProvider {
+  FCM
+}
+
+model PushToken {
+  id            String       @id @default(cuid())
+  token         String       @unique
+  platform      PushPlatform
+  provider      PushProvider @default(FCM)
+  userId        String?
+  user          User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adminUserId   String?
+  adminUser     Admin?       @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  businessId    String?
+  business      Business?    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  deviceId      String?
+  appVersion    String?
+  locale        String?
+  isActive      Boolean      @default(true)
+  failureCount  Int          @default(0)
+  lastSeenAt    DateTime
+  lastSentAt    DateTime?
+  invalidatedAt DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([userId, isActive])
+  @@index([adminUserId, isActive])
+  @@index([businessId, isActive])
 }
 
 model BusinessSettings {

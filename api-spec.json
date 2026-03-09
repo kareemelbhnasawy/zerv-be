@@ -282,6 +282,29 @@
         ]
       }
     },
+    "/media-lib/public/{id}": {
+      "get": {
+        "operationId": "MediaLibPublicController_getPublicSystemAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Media Library"
+        ]
+      }
+    },
     "/superadmin/business/approve": {
       "post": {
         "operationId": "SuperadminBusinessController_approve",
@@ -573,6 +596,45 @@
         ]
       }
     },
+    "/admin/onboarding/complete": {
+      "post": {
+        "operationId": "AdminOnboardingController_completeOnboarding",
+        "summary": "Complete admin onboarding wizard in one transaction (supports temp-id references)",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteOnboardingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Onboarding"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
     "/admin/branches": {
       "post": {
         "operationId": "AdminBranchesController_create",
@@ -627,6 +689,44 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateBranchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Branches"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/branches/{id}/status": {
+      "patch": {
+        "operationId": "AdminBranchesController_updateStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBranchStatusDto"
               }
             }
           }
@@ -736,6 +836,134 @@
         "parameters": [
           {
             "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Services"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/services/{serviceId}/addons": {
+      "post": {
+        "operationId": "AdminServicesController_createAddon",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceAddonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Services"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "AdminServicesController_listAddons",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Services"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/services/addons/{addonId}": {
+      "patch": {
+        "operationId": "AdminServicesController_updateAddon",
+        "parameters": [
+          {
+            "name": "addonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateServiceAddonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Services"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "AdminServicesController_removeAddon",
+        "parameters": [
+          {
+            "name": "addonId",
             "required": true,
             "in": "path",
             "schema": {
@@ -1434,6 +1662,336 @@
             "jwt": []
           }
         ]
+      },
+      "patch": {
+        "operationId": "AdminSchedulingController_updateException",
+        "summary": "Update a schedule exception",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateScheduleExceptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/scheduling/time-off": {
+      "post": {
+        "operationId": "AdminSchedulingController_createTimeOff",
+        "summary": "Create staff time-off entry",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTimeOffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "AdminSchedulingController_getTimeOff",
+        "summary": "List staff time-off entries by branch/date range",
+        "parameters": [
+          {
+            "name": "branchId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "branch-id",
+              "type": "string"
+            }
+          },
+          {
+            "name": "staffId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "staff-resource-id",
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-03-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-03-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/scheduling/time-off/{id}": {
+      "patch": {
+        "operationId": "AdminSchedulingController_updateTimeOff",
+        "summary": "Update staff time-off entry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTimeOffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "AdminSchedulingController_deleteTimeOff",
+        "summary": "Delete staff time-off entry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/scheduling/reservations": {
+      "post": {
+        "operationId": "AdminSchedulingController_createReservation",
+        "summary": "Create staff/room reservation block",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTimeReservationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "AdminSchedulingController_getReservations",
+        "summary": "List reservation blocks by branch/date range",
+        "parameters": [
+          {
+            "name": "branchId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "branch-id",
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-03-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-03-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/scheduling/reservations/{id}": {
+      "patch": {
+        "operationId": "AdminSchedulingController_updateReservation",
+        "summary": "Update reservation block",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTimeReservationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "AdminSchedulingController_deleteReservation",
+        "summary": "Delete reservation block",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Scheduling"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
       }
     },
     "/admin/bookings": {
@@ -2100,6 +2658,7 @@
       "patch": {
         "operationId": "AdminSettingsController_updateNotificationSettings",
         "summary": "Update notification settings",
+        "description": "When cancellationAlert.push is true, booking cancellations trigger push notifications for customer and business recipients (if push tokens exist).",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -2276,6 +2835,66 @@
         ]
       }
     },
+    "/admin/settings/calendar": {
+      "patch": {
+        "operationId": "AdminSettingsController_updateCalendarSettings",
+        "summary": "Update calendar settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Settings"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/settings/branding": {
+      "patch": {
+        "operationId": "AdminSettingsController_updateBrandingSettings",
+        "summary": "Update branding settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Settings"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/admin/settings/customer": {
+      "patch": {
+        "operationId": "AdminSettingsController_updateCustomerSettings",
+        "summary": "Update customer settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Admin - Settings"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
     "/business/settings/scheduling": {
       "patch": {
         "operationId": "BusinessSettingsController_updateSchedulingSettings",
@@ -2405,6 +3024,7 @@
       "patch": {
         "operationId": "BusinessSettingsController_updateNotificationSettings",
         "summary": "Update notification settings",
+        "description": "When cancellationAlert.push is true, booking cancellations trigger push notifications for customer and business recipients (if push tokens exist).",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -2566,6 +3186,66 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Business - Settings"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/business/settings/calendar": {
+      "patch": {
+        "operationId": "BusinessSettingsController_updateCalendarSettings",
+        "summary": "Update calendar settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Business - Settings"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/business/settings/branding": {
+      "patch": {
+        "operationId": "BusinessSettingsController_updateBrandingSettings",
+        "summary": "Update branding settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Business - Settings"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/business/settings/customer": {
+      "patch": {
+        "operationId": "BusinessSettingsController_updateCustomerSettings",
+        "summary": "Update customer settings",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
@@ -2807,6 +3487,113 @@
         },
         "tags": [
           "Admin - Dashboard"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/notifications": {
+      "get": {
+        "operationId": "NotificationController_findAll",
+        "summary": "Get user/admin notifications",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/notifications/{id}/read": {
+      "patch": {
+        "operationId": "NotificationController_markAsRead",
+        "summary": "Mark notification as read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/notifications/push-tokens": {
+      "post": {
+        "operationId": "NotificationController_registerPushToken",
+        "summary": "Register or refresh a push token for current user/admin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPushTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "NotificationController_unregisterPushToken",
+        "summary": "Unregister a push token for current user/admin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnregisterPushTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Notifications"
         ],
         "security": [
           {
@@ -3073,6 +3860,29 @@
         ]
       }
     },
+    "/services/{id}/addons": {
+      "get": {
+        "operationId": "UserServicesController_listAddons",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Services"
+        ]
+      }
+    },
     "/bookings/availability": {
       "get": {
         "operationId": "UserBookingsController_getAvailability",
@@ -3174,11 +3984,6 @@
         },
         "tags": [
           "Bookings"
-        ],
-        "security": [
-          {
-            "jwt": []
-          }
         ]
       },
       "get": {
@@ -3655,55 +4460,6 @@
         },
         "tags": [
           "Admin - Resource Assignments"
-        ],
-        "security": [
-          {
-            "jwt": []
-          }
-        ]
-      }
-    },
-    "/notifications": {
-      "get": {
-        "operationId": "NotificationController_findAll",
-        "summary": "Get user/admin notifications",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Notifications"
-        ],
-        "security": [
-          {
-            "jwt": []
-          }
-        ]
-      }
-    },
-    "/notifications/{id}/read": {
-      "patch": {
-        "operationId": "NotificationController_markAsRead",
-        "summary": "Mark notification as read",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Notifications"
         ],
         "security": [
           {
@@ -4218,6 +4974,338 @@
           "id"
         ]
       },
+      "OnboardingBusinessProfileDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "acceptsOnlineBooking": {
+            "type": "boolean"
+          },
+          "mobileOnly": {
+            "type": "boolean"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "website": {
+            "type": "string"
+          }
+        }
+      },
+      "OnboardingBranchDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tempId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "addressLine1": {
+            "type": "string"
+          },
+          "addressLine2": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "postalCode": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "placeId": {
+            "type": "string"
+          },
+          "formattedAddress": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "workingHours": {
+            "type": "object",
+            "description": "Optional per-branch working hours object",
+            "additionalProperties": true
+          },
+          "isMainBranch": {
+            "type": "boolean"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          }
+        }
+      },
+      "OnboardingStaffDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tempId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "bookingMode": {
+            "type": "string"
+          },
+          "branchRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "branchIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "serviceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "serviceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "workingHours": {
+            "type": "object",
+            "description": "Optional per-staff working hours object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "OnboardingServiceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tempId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "categoryRef": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "branchRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "branchIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "staffRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "staffIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roomRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roomIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taxRate": {
+            "type": "string"
+          },
+          "customTaxRate": {
+            "type": "number"
+          },
+          "depositPercentage": {
+            "type": "number"
+          },
+          "variants": {
+            "type": "object"
+          },
+          "color": {
+            "type": "string"
+          }
+        }
+      },
+      "OnboardingRoomDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tempId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "branchRef": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "number"
+          },
+          "floor": {
+            "type": "string"
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "serviceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "serviceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OnboardingLegalDto": {
+        "type": "object",
+        "properties": {
+          "acceptTerms": {
+            "type": "boolean"
+          },
+          "acceptPrivacy": {
+            "type": "boolean"
+          },
+          "marketingOptIn": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CompleteOnboardingDto": {
+        "type": "object",
+        "properties": {
+          "businessProfile": {
+            "$ref": "#/components/schemas/OnboardingBusinessProfileDto"
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingBranchDto"
+            }
+          },
+          "workingHours": {
+            "type": "object",
+            "description": "Working hours keyed by day (e.g. monday, tuesday...)",
+            "additionalProperties": true
+          },
+          "staff": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingStaffDto"
+            }
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingServiceDto"
+            }
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingRoomDto"
+            }
+          },
+          "legal": {
+            "$ref": "#/components/schemas/OnboardingLegalDto"
+          }
+        }
+      },
       "CreateBranchDto": {
         "type": "object",
         "properties": {
@@ -4229,6 +5317,30 @@
           "address": {
             "type": "string",
             "example": "20 Thawra Street, Heliopolis, Cairo"
+          },
+          "email": {
+            "type": "string",
+            "example": "branch@example.com"
+          },
+          "city": {
+            "type": "string",
+            "example": "Cairo"
+          },
+          "country": {
+            "type": "string",
+            "example": "Egypt"
+          },
+          "formattedAddress": {
+            "type": "string",
+            "example": "20 Thawra Street, Heliopolis, Cairo, Egypt"
+          },
+          "placeId": {
+            "type": "string",
+            "example": "ChIJi8MeVt6YWBQRxY5rRkrxD6A"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Africa/Cairo"
           },
           "mobile": {
             "type": "string",
@@ -4243,6 +5355,16 @@
             "type": "number",
             "example": 31.2497,
             "description": "Longitude coordinate"
+          },
+          "workingHours": {
+            "type": "object",
+            "description": "Per-branch working hours metadata",
+            "additionalProperties": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true,
+            "description": "Whether branch is active"
           },
           "serviceIds": {
             "example": [
@@ -4288,6 +5410,30 @@
             "type": "string",
             "example": "20 Thawra Street, Heliopolis, Cairo"
           },
+          "email": {
+            "type": "string",
+            "example": "branch@example.com"
+          },
+          "city": {
+            "type": "string",
+            "example": "Cairo"
+          },
+          "country": {
+            "type": "string",
+            "example": "Egypt"
+          },
+          "formattedAddress": {
+            "type": "string",
+            "example": "20 Thawra Street, Heliopolis, Cairo, Egypt"
+          },
+          "placeId": {
+            "type": "string",
+            "example": "ChIJi8MeVt6YWBQRxY5rRkrxD6A"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Africa/Cairo"
+          },
           "mobile": {
             "type": "string",
             "example": "+201234567890"
@@ -4301,6 +5447,16 @@
             "type": "number",
             "example": 31.2497,
             "description": "Longitude coordinate"
+          },
+          "workingHours": {
+            "type": "object",
+            "description": "Per-branch working hours metadata",
+            "additionalProperties": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true,
+            "description": "Whether branch is active"
           },
           "serviceIds": {
             "example": [
@@ -4326,8 +5482,20 @@
           }
         },
         "required": [
-          "id",
-          "name"
+          "id"
+        ]
+      },
+      "UpdateBranchStatusDto": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean",
+            "example": false,
+            "description": "Whether the branch should be active"
+          }
+        },
+        "required": [
+          "isActive"
         ]
       },
       "ServiceResourceRequirementDto": {
@@ -4418,6 +5586,31 @@
             "type": "number",
             "example": 60,
             "description": "Duration in minutes"
+          },
+          "bookingInterval": {
+            "type": "number",
+            "example": 30,
+            "description": "Booking interval in minutes (metadata)"
+          },
+          "paddingTime": {
+            "type": "number",
+            "example": 10,
+            "description": "Padding/buffer time in minutes (metadata)"
+          },
+          "processingTime": {
+            "type": "number",
+            "example": 15,
+            "description": "Processing/cleanup time in minutes (metadata)"
+          },
+          "parallelClients": {
+            "type": "number",
+            "example": 1,
+            "description": "Parallel clients supported by this service (metadata)"
+          },
+          "clientSettings": {
+            "type": "object",
+            "description": "Optional client settings metadata",
+            "additionalProperties": true
           },
           "color": {
             "type": "string",
@@ -4541,6 +5734,31 @@
             "example": 90,
             "description": "Updated duration in minutes"
           },
+          "bookingInterval": {
+            "type": "number",
+            "example": 30,
+            "description": "Booking interval in minutes (metadata)"
+          },
+          "paddingTime": {
+            "type": "number",
+            "example": 10,
+            "description": "Padding/buffer time in minutes (metadata)"
+          },
+          "processingTime": {
+            "type": "number",
+            "example": 15,
+            "description": "Processing/cleanup time in minutes (metadata)"
+          },
+          "parallelClients": {
+            "type": "number",
+            "example": 1,
+            "description": "Parallel clients supported by this service (metadata)"
+          },
+          "clientSettings": {
+            "type": "object",
+            "description": "Optional client settings metadata",
+            "additionalProperties": true
+          },
           "color": {
             "type": "string",
             "example": "#3498DB",
@@ -4605,6 +5823,54 @@
             "items": {
               "$ref": "#/components/schemas/ServiceVariantDto"
             }
+          }
+        }
+      },
+      "CreateServiceAddonDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Hot Stones"
+          },
+          "description": {
+            "type": "string",
+            "example": "Add hot stones to the massage session"
+          },
+          "price": {
+            "type": "number",
+            "example": 15,
+            "description": "Addon price"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "name",
+          "price"
+        ]
+      },
+      "UpdateServiceAddonDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Hot Stones"
+          },
+          "description": {
+            "type": "string",
+            "example": "Add hot stones to the massage session"
+          },
+          "price": {
+            "type": "number",
+            "example": 15,
+            "description": "Addon price"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
           }
         }
       },
@@ -5097,6 +6363,258 @@
           "isAvailable"
         ]
       },
+      "UpdateScheduleExceptionDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-03-20",
+            "description": "Date of the exception (YYYY-MM-DD)"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "09:00",
+            "description": "Start time (HH:mm) - null/omitted for whole day"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "17:00",
+            "description": "End time (HH:mm) - null/omitted for whole day"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Holiday rule update"
+          },
+          "isAvailable": {
+            "type": "boolean",
+            "example": false,
+            "description": "false = blocked/off, true = extra availability"
+          },
+          "resourceId": {
+            "type": "string",
+            "example": "resource-uuid",
+            "description": "Resource ID for a resource-scope exception"
+          },
+          "branchId": {
+            "type": "string",
+            "example": "branch-uuid",
+            "description": "Branch ID for a branch-scope exception"
+          }
+        }
+      },
+      "CreateTimeOffDto": {
+        "type": "object",
+        "properties": {
+          "staffId": {
+            "type": "string",
+            "example": "staff-resource-id"
+          },
+          "branchId": {
+            "type": "string",
+            "example": "branch-id",
+            "description": "Optional explicit branch ID. If omitted, staff branch is used."
+          },
+          "startTime": {
+            "type": "string",
+            "example": "2026-03-10T09:00:00.000Z"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "2026-03-10T17:00:00.000Z"
+          },
+          "allDay": {
+            "type": "boolean",
+            "example": false
+          },
+          "reason": {
+            "type": "string",
+            "example": "Vacation"
+          },
+          "note": {
+            "type": "string",
+            "example": "Family trip"
+          },
+          "approvalStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ],
+            "example": "PENDING"
+          },
+          "rejectOverlaps": {
+            "type": "boolean",
+            "example": true,
+            "description": "Reject if overlaps existing time-off entries for same staff",
+            "default": true
+          }
+        },
+        "required": [
+          "staffId",
+          "startTime",
+          "endTime"
+        ]
+      },
+      "UpdateTimeOffDto": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string",
+            "example": "2026-03-10T09:00:00.000Z"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "2026-03-10T17:00:00.000Z"
+          },
+          "allDay": {
+            "type": "boolean",
+            "example": false
+          },
+          "reason": {
+            "type": "string",
+            "example": "Vacation"
+          },
+          "note": {
+            "type": "string",
+            "example": "Family trip"
+          },
+          "approvalStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ],
+            "example": "APPROVED"
+          },
+          "rejectOverlaps": {
+            "type": "boolean",
+            "example": true,
+            "description": "Reject if overlaps existing time-off entries for same staff"
+          }
+        }
+      },
+      "CreateTimeReservationDto": {
+        "type": "object",
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "example": "branch-id"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "2026-03-10T09:00:00.000Z"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "2026-03-10T12:00:00.000Z"
+          },
+          "staffIds": {
+            "example": [
+              "staff-resource-id-1",
+              "staff-resource-id-2"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roomIds": {
+            "example": [
+              "room-resource-id-1"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "Training block"
+          },
+          "note": {
+            "type": "string",
+            "example": "Reserved for onboarding session"
+          },
+          "rejectOverlaps": {
+            "type": "boolean",
+            "example": true,
+            "description": "Reject if overlaps existing reservation entries",
+            "default": true
+          }
+        },
+        "required": [
+          "branchId",
+          "startTime",
+          "endTime"
+        ]
+      },
+      "UpdateTimeReservationDto": {
+        "type": "object",
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "example": "branch-id"
+          },
+          "startTime": {
+            "type": "string",
+            "example": "2026-03-10T09:00:00.000Z"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "2026-03-10T12:00:00.000Z"
+          },
+          "staffIds": {
+            "example": [
+              "staff-resource-id-1",
+              "staff-resource-id-2"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roomIds": {
+            "example": [
+              "room-resource-id-1"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "Training block"
+          },
+          "note": {
+            "type": "string",
+            "example": "Reserved for onboarding session"
+          },
+          "rejectOverlaps": {
+            "type": "boolean",
+            "example": true,
+            "description": "Reject if overlaps existing reservation entries"
+          }
+        }
+      },
+      "BookingAddonSelectionDto": {
+        "type": "object",
+        "properties": {
+          "addonId": {
+            "type": "string",
+            "example": "service-addon-id"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "addonId"
+        ]
+      },
       "CreateAdminBookingDto": {
         "type": "object",
         "properties": {
@@ -5152,6 +6670,13 @@
             "type": "number",
             "example": 1,
             "description": "Number of participants for this booking"
+          },
+          "addons": {
+            "description": "Optional selected service addons with quantities",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingAddonSelectionDto"
+            }
           },
           "userId": {
             "type": "string",
@@ -5378,6 +6903,58 @@
         "type": "object",
         "properties": {}
       },
+      "RegisterPushTokenDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "example": "fcm_device_token",
+            "description": "FCM device token issued by Firebase client SDK"
+          },
+          "platform": {
+            "type": "string",
+            "example": "web",
+            "enum": [
+              "web",
+              "ios",
+              "android"
+            ],
+            "description": "Client platform type"
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "browser-device-123",
+            "description": "Optional stable device identifier from the client"
+          },
+          "appVersion": {
+            "type": "string",
+            "example": "1.2.0",
+            "description": "Optional app/web app version"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en-US",
+            "description": "Optional locale reported by client"
+          }
+        },
+        "required": [
+          "token",
+          "platform"
+        ]
+      },
+      "UnregisterPushTokenDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "example": "fcm_device_token",
+            "description": "FCM device token to deactivate for current identity"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
       "CreateUserDto": {
         "type": "object",
         "properties": {
@@ -5509,6 +7086,13 @@
             "type": "number",
             "example": 1,
             "description": "Number of participants for this booking"
+          },
+          "addons": {
+            "description": "Optional selected service addons with quantities",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingAddonSelectionDto"
+            }
           }
         },
         "required": [
@@ -5577,6 +7161,13 @@
             "type": "number",
             "example": 1,
             "description": "Number of participants for this booking"
+          },
+          "addons": {
+            "description": "Optional selected service addons with quantities",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingAddonSelectionDto"
+            }
           }
         },
         "required": [

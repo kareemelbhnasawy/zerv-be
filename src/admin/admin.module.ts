@@ -29,9 +29,16 @@ import { MediaLibModule } from 'src/media-lib/media-lib.module';
 import { AdminDashboardController } from './dashboard/admin-dashboard.controller';
 import { AdminDashboardService } from './dashboard/admin-dashboard.service';
 import { AdminOnboardingController } from './business/admin-onboarding.controller';
+import { NotificationModule } from 'src/notification/notification.module';
 
 @Module({
-  imports: [BusinessModule, AuthHelperModule, MailModule, MediaLibModule],
+  imports: [
+    BusinessModule,
+    AuthHelperModule,
+    MailModule,
+    MediaLibModule,
+    NotificationModule,
+  ],
   controllers: [
     AdminBusinessController,
     AdminOnboardingController,

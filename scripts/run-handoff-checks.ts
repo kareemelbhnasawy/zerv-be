@@ -7,6 +7,8 @@ import { ServiceService } from '../src/service/service.service';
 import { BusinessService } from '../src/business/business.service';
 import { WaitlistService } from '../src/waitlist/waitlist.service';
 import { BranchService } from '../src/branch/branch.service';
+import { NotificationService } from '../src/notification/notification.service';
+import { PushNotificationService } from '../src/notification/push-notification.service';
 
 type CaseResult = {
   name: string;
@@ -33,7 +35,12 @@ function addDays(base: Date, days: number): Date {
 async function run() {
   const prisma = new PrismaService();
   await prisma.$connect();
-  const bookingService = new BookingService(prisma);
+  const notificationService = new NotificationService(prisma);
+  const pushNotificationService = new PushNotificationService(prisma);
+  const bookingService = new BookingService(prisma, {
+    sendBookingConfirmationEmail: async () => undefined,
+    sendBookingBusinessAlertEmail: async () => undefined,
+  } as any, notificationService, pushNotificationService);
   const sessionService = new SessionService(prisma);
   const schedulingService = new SchedulingService(prisma);
   const adminSettingsService = new AdminSettingsService(prisma);
