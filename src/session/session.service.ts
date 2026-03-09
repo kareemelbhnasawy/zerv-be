@@ -150,6 +150,7 @@ export class SessionService {
     if (Number.isNaN(targetDate.getTime())) {
       throw new BadRequestException('Invalid date format. Use YYYY-MM-DD');
     }
+    const dateKey = date.includes('T') ? date.split('T')[0] : date;
 
     const dayOfWeek = targetDate.getDay();
     const startOfDay = new Date(targetDate);
@@ -200,7 +201,11 @@ export class SessionService {
       orderBy: [{ startTime: 'asc' }, { name: 'asc' }],
     });
 
-    return sessions.map((session: any) => {
+    const staticSessions = sessions.filter((session: any) =>
+      this.isStaticModeSessionAtDate(session, dateKey),
+    );
+
+    return staticSessions.map((session: any) => {
       const bookings = session.bookings || [];
       const bookedCount = bookings.filter(
         (booking: any) => booking.status !== 'CANCELLED',
@@ -368,6 +373,10 @@ export class SessionService {
     serviceId?: string,
   ) {
     const targetDate = new Date(date);
+    if (Number.isNaN(targetDate.getTime())) {
+      throw new BadRequestException('Invalid date format. Use YYYY-MM-DD');
+    }
+    const dateKey = date.includes('T') ? date.split('T')[0] : date;
     const dayOfWeek = targetDate.getDay();
 
     const whereClause: any = {
@@ -406,12 +415,47 @@ export class SessionService {
       orderBy: { startTime: 'asc' },
     });
 
-    return sessions.map((session: any) => ({
+    const staticSessions = sessions.filter((session: any) =>
+      this.isStaticModeSessionAtDate(session, dateKey),
+    );
+
+    return staticSessions.map((session: any) => ({
       ...session,
       currentParticipants: session.bookings.length,
       availableSpots: session.maxParticipants - session.bookings.length,
       isAvailable: session.bookings.length < session.maxParticipants,
     }));
+  }
+
+  private isStaticModeSessionAtDate(session: any, dateKey: string): boolean {
+    const modeAtSessionTime = this.getEffectiveResourceBookingMode(
+      session?.resource,
+      this.buildSessionStartDateTime(dateKey, session?.startTime),
+    );
+    return modeAtSessionTime === 'STATIC';
+  }
+
+  private getEffectiveResourceBookingMode(resource: any, at: Date): string {
+    const currentMode = String(resource?.bookingMode || 'DYNAMIC').toUpperCase();
+    const pendingMode = resource?.pendingBookingMode
+      ? String(resource.pendingBookingMode).toUpperCase()
+      : null;
+    const effectiveDate = resource?.bookingModeEffectiveDate
+      ? new Date(resource.bookingModeEffectiveDate)
+      : null;
+
+    if (pendingMode && effectiveDate && at >= effectiveDate) {
+      return pendingMode;
+    }
+
+    return currentMode;
+  }
+
+  private buildSessionStartDateTime(dateKey: string, startTime: string): Date {
+    if (!startTime || typeof startTime !== 'string') {
+      return new Date(`${dateKey}T00:00:00.000Z`);
+    }
+    return new Date(`${dateKey}T${startTime}:00.000Z`);
   }
 
   /**
