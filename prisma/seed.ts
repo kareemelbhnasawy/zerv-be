@@ -3036,6 +3036,178 @@ async function main() {
 
   console.log('✅ Seeded PadelZone with DYNAMIC courts + bookings + reviews');
 
+  // ═══════════════════════════════════════════════════════════════
+  // 9. VERIFIED EMPTY BUSINESSES (for onboarding/testing scenarios)
+  //    These have approved business shells + verified owner admins,
+  //    but intentionally no branches/services/staff/assets/bookings.
+  // ═══════════════════════════════════════════════════════════════
+  const emptyBusinessFixtures = [
+    {
+      name: 'Demo Empty Spa',
+      slug: 'demo-empty-spa',
+      businessEmail: 'demo-empty-spa@zerv.app',
+      adminEmail: 'demo-empty-spa-admin@zerv.app',
+      phone: '+201500000001',
+      website: 'https://demo-empty-spa.zerv.app',
+    },
+    {
+      name: 'Demo Empty Salon',
+      slug: 'demo-empty-salon',
+      businessEmail: 'demo-empty-salon@zerv.app',
+      adminEmail: 'demo-empty-salon-admin@zerv.app',
+      phone: '+201500000002',
+      website: 'https://demo-empty-salon.zerv.app',
+    },
+    {
+      name: 'Demo Empty Clinic',
+      slug: 'demo-empty-clinic',
+      businessEmail: 'demo-empty-clinic@zerv.app',
+      adminEmail: 'demo-empty-clinic-admin@zerv.app',
+      phone: '+201500000003',
+      website: 'https://demo-empty-clinic.zerv.app',
+    },
+    {
+      name: 'Demo Empty Fitness',
+      slug: 'demo-empty-fitness',
+      businessEmail: 'demo-empty-fitness@zerv.app',
+      adminEmail: 'demo-empty-fitness-admin@zerv.app',
+      phone: '+201500000004',
+      website: 'https://demo-empty-fitness.zerv.app',
+    },
+    {
+      name: 'Demo Empty Studio',
+      slug: 'demo-empty-studio',
+      businessEmail: 'demo-empty-studio@zerv.app',
+      adminEmail: 'demo-empty-studio-admin@zerv.app',
+      phone: '+201500000005',
+      website: 'https://demo-empty-studio.zerv.app',
+    },
+  ] as const;
+
+  const emptyBusinessResults: Array<{ name: string; adminEmail: string }> = [];
+
+  for (const fixture of emptyBusinessFixtures) {
+    const business = await prisma.business.create({
+      data: {
+        name: fixture.name,
+        slug: fixture.slug,
+        approved: true,
+        email: fixture.businessEmail,
+        phone: fixture.phone,
+        website: fixture.website,
+        description:
+          'Verified demo account for empty-state testing. No branches or services are pre-seeded.',
+        timezone: 'Africa/Cairo',
+        language: 'en',
+        openingHours: {
+          mon: { start: '09:00', end: '17:00' },
+          tue: { start: '09:00', end: '17:00' },
+          wed: { start: '09:00', end: '17:00' },
+          thu: { start: '09:00', end: '17:00' },
+          fri: { start: '09:00', end: '17:00' },
+          sat: null,
+          sun: null,
+        },
+        location: {
+          address: 'Cairo, Egypt',
+          coordinates: { lat: 30.0444, lng: 31.2357 },
+        },
+        settings: {
+          create: {
+            bookingPolicies: {
+              bookingLeadTime: 1,
+              maxAdvanceBooking: 30,
+              autoConfirmation: true,
+              cancellationPolicy: {
+                enabled: true,
+                hoursBeforeAppointment: 24,
+              },
+              reschedulePolicy: {
+                enabled: true,
+                hoursBeforeAppointment: 24,
+              },
+              noShowPolicy: {
+                restrictFutureBookings: false,
+                restrictAfterCount: 3,
+              },
+            },
+            schedulingSettings: {
+              defaultSlotDuration: 30,
+              bufferTimeBetweenAppointments: 0,
+              allowWalkIns: true,
+              allowOverbooking: false,
+              overbookingPercentage: 0,
+              overbookingType: 'percentage',
+              overbookingFixedCount: 0,
+              enableWaitlist: false,
+            },
+            paymentSettings: {
+              requireDeposit: false,
+              depositPercentage: 0,
+              acceptedPaymentMethods: [
+                'cash',
+                'card',
+                'bank_transfer',
+                'digital_wallet',
+              ],
+              taxRate: 0,
+              taxInclusive: false,
+            },
+            notificationSettings: {
+              newBookingAlert: { email: true, sms: false, push: false },
+              cancellationAlert: { email: true, sms: false, push: false },
+              customerReminders: { enabled: true, beforeHours: [24] },
+              staffNotifications: true,
+              dailyDigest: { enabled: false, time: '09:00', recipients: [] },
+            },
+            customerSettings: {
+              guestCheckout: true,
+              requireEmail: true,
+              requirePhone: true,
+              showCustomerNotesToStaff: true,
+            },
+            calendarSettings: {
+              defaultView: 'week',
+              timeSlotDuration: 30,
+              startOfWeek: 'monday',
+              timeFormat: '12h',
+              colorScheme: 'default',
+              showWeekends: true,
+              workingHoursStart: '09:00',
+              workingHoursEnd: '17:00',
+            },
+            brandingSettings: {
+              primaryColor: '#0A2C24',
+              welcomeMessage: 'Welcome to Zerv',
+              confirmationMessage: 'Your booking is confirmed.',
+              bookingPageTheme: 'light',
+            },
+          },
+        },
+      },
+    });
+
+    await prisma.admin.create({
+      data: {
+        name: `${fixture.name} Owner`,
+        email: fixture.adminEmail,
+        password: passwordHash,
+        businessId: business.id,
+        isOwner: true,
+        verified: true,
+      },
+    });
+
+    emptyBusinessResults.push({
+      name: fixture.name,
+      adminEmail: fixture.adminEmail,
+    });
+  }
+
+  console.log(
+    `✅ Seeded ${emptyBusinessResults.length} verified empty demo businesses`,
+  );
+
   // ─── Final Summary ───────────────────────────────────────────
   console.log('');
   console.log('🎉 SEED COMPLETE');
@@ -3053,10 +3225,18 @@ async function main() {
   console.log('     cancel: ✅ 12h | autoConfirm: no (PENDING)');
   console.log('  5. PadelZone            (padel-admin@bookly.com)');
   console.log('     cancel: ✅ 6h | 3 courts fully booked');
+  console.log('  6. Demo Empty Spa       (demo-empty-spa-admin@zerv.app)');
+  console.log('  7. Demo Empty Salon     (demo-empty-salon-admin@zerv.app)');
+  console.log('  8. Demo Empty Clinic    (demo-empty-clinic-admin@zerv.app)');
+  console.log('  9. Demo Empty Fitness   (demo-empty-fitness-admin@zerv.app)');
+  console.log(' 10. Demo Empty Studio    (demo-empty-studio-admin@zerv.app)');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log('Customers: jane@example.com, john@example.com,');
   console.log(
     '           sara@example.com, omar@example.com (all: password123)',
+  );
+  console.log(
+    'Empty business admins: demo-empty-*-admin@zerv.app (password123)',
   );
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
 }
