@@ -97,6 +97,42 @@ export class StaffService {
     return res;
   }
 
+  async findPublicByBusinessId(businessId: string) {
+    const business = await this.prisma.business.findFirst({
+      where: {
+        id: businessId,
+        approved: true,
+      },
+      select: { id: true },
+    });
+    if (!business) {
+      throw new NotFoundException('Business not found');
+    }
+
+    await this.applyPendingBookingModeTransitions(businessId);
+
+    const staff = await this.prisma.resource.findMany({
+      where: {
+        type: 'STAFF',
+        branch: { businessId },
+      },
+      include: { services: true, branch: true },
+    });
+
+    return Promise.all(
+      staff.map(async (member) => {
+        if (member.profilePhoto) {
+          const profilePhotoUrl = await this.mediaLib.getAssetFile(
+            member.profilePhoto,
+          );
+          return { ...member, profilePhotoUrl };
+        }
+
+        return member;
+      }),
+    );
+  }
+
   async findOne(id: string, currentUser: any) {
     const admin = await this.prisma.admin.findUnique({
       where: { id: currentUser.id },

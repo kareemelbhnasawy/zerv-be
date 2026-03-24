@@ -44,6 +44,31 @@ export class BusinessService {
     private mailService: MailService
   ) {}
 
+  private attachPublicAssignmentIds<T extends { resources?: Array<{ id: string; type: string; subType?: string | null }> }>(
+    service: T,
+  ) {
+    const resources = Array.isArray(service.resources) ? service.resources : [];
+    const { resources: _resources, ...rest } = service as T & {
+      resources?: Array<{ id: string; type: string; subType?: string | null }>;
+    };
+    const staffIds = resources
+      .filter((resource) => resource.type === 'STAFF')
+      .map((resource) => resource.id);
+    const roomIds = resources
+      .filter(
+        (resource) =>
+          resource.type === 'ASSET' &&
+          String(resource.subType || '').toUpperCase() === 'ROOM',
+      )
+      .map((resource) => resource.id);
+
+    return {
+      ...rest,
+      staffIds,
+      roomIds,
+    };
+  }
+
   private getPublicDomainBaseUrl() {
     const raw = process.env.PUBLIC_APP_DOMAIN || 'https://zerv.app';
     return raw.replace(/\/+$/, '');
@@ -276,9 +301,46 @@ export class BusinessService {
     const business = await this.prisma.business.findUnique({
       where: { id },
       include: {
-        services: true,
+        services: {
+          include: {
+            resources: {
+              select: {
+                id: true,
+                type: true,
+                subType: true,
+              },
+            },
+          },
+        },
         branches: {
-          include: { resources: { include: { services: true } }, services: true },
+          include: {
+            resources: {
+              include: {
+                services: {
+                  include: {
+                    resources: {
+                      select: {
+                        id: true,
+                        type: true,
+                        subType: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            services: {
+              include: {
+                resources: {
+                  select: {
+                    id: true,
+                    type: true,
+                    subType: true,
+                  },
+                },
+              },
+            },
+          },
         },
         socialLinks: true,
         reviews: { include: { user: true } },
@@ -299,7 +361,19 @@ export class BusinessService {
         const galleryUrls = await Promise.all(
           branch.gallery.map((id) => this.mediaLib.getAssetFile(id)),
         );
-        return { ...branch, galleryUrls };
+        return {
+          ...branch,
+          galleryUrls,
+          services: branch.services.map((service) =>
+            this.attachPublicAssignmentIds(service),
+          ),
+          resources: branch.resources.map((resource) => ({
+            ...resource,
+            services: resource.services.map((service) =>
+              this.attachPublicAssignmentIds(service),
+            ),
+          })),
+        };
       }),
     );
 
@@ -310,6 +384,9 @@ export class BusinessService {
       publicUrl: business.slug
         ? `${this.getPublicDomainBaseUrl()}/${business.slug}`
         : null,
+      services: business.services.map((service) =>
+        this.attachPublicAssignmentIds(service),
+      ),
       branches: branchesWithUrls,
     };
   }

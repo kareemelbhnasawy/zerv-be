@@ -13,6 +13,31 @@ export class ServiceService {
     private mediaLib: MediaLibService,
   ) {}
 
+  private attachPublicAssignmentIds<T extends { resources?: Array<{ id: string; type: string; subType?: string | null }> }>(
+    service: T,
+  ) {
+    const resources = Array.isArray(service.resources) ? service.resources : [];
+    const { resources: _resources, ...rest } = service as T & {
+      resources?: Array<{ id: string; type: string; subType?: string | null }>;
+    };
+    const staffIds = resources
+      .filter((resource) => resource.type === 'STAFF')
+      .map((resource) => resource.id);
+    const roomIds = resources
+      .filter(
+        (resource) =>
+          resource.type === 'ASSET' &&
+          String(resource.subType || '').toUpperCase() === 'ROOM',
+      )
+      .map((resource) => resource.id);
+
+    return {
+      ...rest,
+      staffIds,
+      roomIds,
+    };
+  }
+
   private normalizeTaxRate(value: any): string | null {
     if (value === null || value === '') {
       return null;
@@ -103,6 +128,13 @@ export class ServiceService {
       include: {
         categories: true,
         branches: true,
+        resources: {
+          select: {
+            id: true,
+            type: true,
+            subType: true,
+          },
+        },
         resourceRequirements: true,
         addons: {
           where: { isActive: true },
@@ -117,7 +149,10 @@ export class ServiceService {
             async (gall) => await this.mediaLib.getAssetFile(gall),
           ),
         );
-        return { ...service, galleryUrls };
+        return {
+          ...this.attachPublicAssignmentIds(service),
+          galleryUrls,
+        };
       }),
     );
     return res;
@@ -130,6 +165,13 @@ export class ServiceService {
         categories: true,
         branches: true,
         business: true,
+        resources: {
+          select: {
+            id: true,
+            type: true,
+            subType: true,
+          },
+        },
         resourceRequirements: true,
         addons: {
           where: { isActive: true },
@@ -144,7 +186,10 @@ export class ServiceService {
         async (gall) => await this.mediaLib.getAssetFile(gall),
       ),
     );
-    return { ...service, galleryUrls };
+    return {
+      ...this.attachPublicAssignmentIds(service),
+      galleryUrls,
+    };
   }
 
   async update(dto: UpdateServiceDto, currentUser: any) {

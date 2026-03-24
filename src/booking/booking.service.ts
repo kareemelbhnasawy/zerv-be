@@ -1271,6 +1271,7 @@ export class BookingService {
         breaks: { where: dayFilter },
         exceptions: { where: dateFilter },
         staffBookings: { where: bookingFilter },
+        assetBookings: { where: bookingFilter },
         // Include Sessions for STATIC mode resources
         sessions: {
           where: {
@@ -1625,8 +1626,12 @@ export class BookingService {
     const slotStartFull = new Date(`${date}T${slotStart}:00.000Z`);
     const slotEndFull = new Date(`${date}T${slotEnd}:00.000Z`);
 
-    // Use staffBookings for staff resources, assetBookings for asset resources
-    const bookings = resource.staffBookings || resource.assetBookings || resource.bookings || [];
+    // Pick the booking relation by resource type. Using truthy fallback is wrong here
+    // because an empty array is truthy and can mask the relevant relation.
+    const bookings =
+      resource.type === 'ASSET'
+        ? resource.assetBookings || resource.bookings || []
+        : resource.staffBookings || resource.bookings || [];
 
     if (resource.type === 'ASSET') {
       const overlappingBookings = bookings.filter((b) => {
@@ -2023,21 +2028,20 @@ export class BookingService {
   /**
    * Create a booking for STATIC mode resources (pre-defined sessions)
    */
-  private async createStaticModeBooking(
+  private async resolveStaticBookingPayload(
     sessionId: string,
     serviceId: string,
     branchId: string,
     startDateTime: Date,
-    notes: string | undefined,
-    userId?: string | null,
-    customerName?: string,
-    customerEmail?: string,
-    customerPhone?: string,
     settings?: any,
     preferredRoomId?: string | null,
-    partySize?: number,
-    addons?: Array<{ addonId: string; quantity?: number }>,
+    excludeBookingId?: string,
   ) {
+    const sessionStartOfDay = new Date(startDateTime);
+    sessionStartOfDay.setUTCHours(0, 0, 0, 0);
+    const sessionEndOfDay = new Date(startDateTime);
+    sessionEndOfDay.setUTCHours(23, 59, 59, 999);
+
     // Fetch the session with its bookings
     const session = await (this.prisma as any).session.findUnique({
       where: { id: sessionId },
@@ -2045,7 +2049,14 @@ export class BookingService {
         resource: true,
         service: true,
         bookings: {
-          where: { status: { notIn: ['CANCELLED'] } },
+          where: {
+            status: { notIn: ['CANCELLED'] },
+            id: excludeBookingId ? { not: excludeBookingId } : undefined,
+            startTime: {
+              gte: sessionStartOfDay,
+              lte: sessionEndOfDay,
+            },
+          },
         },
       },
     });
@@ -2112,6 +2123,50 @@ export class BookingService {
         requirements: (finalService as any).resourceRequirements || [],
       });
     }
+
+    return {
+      finalServiceId,
+      sessionResourceId,
+      assignedAssetId,
+      sessionStartTime,
+      sessionEndTime,
+      session,
+    };
+  }
+
+  /**
+   * Create a booking for STATIC mode resources (pre-defined sessions)
+   */
+  private async createStaticModeBooking(
+    sessionId: string,
+    serviceId: string,
+    branchId: string,
+    startDateTime: Date,
+    notes: string | undefined,
+    userId?: string | null,
+    customerName?: string,
+    customerEmail?: string,
+    customerPhone?: string,
+    settings?: any,
+    preferredRoomId?: string | null,
+    partySize?: number,
+    addons?: Array<{ addonId: string; quantity?: number }>,
+  ) {
+    const {
+      finalServiceId,
+      sessionResourceId,
+      assignedAssetId,
+      sessionStartTime,
+      sessionEndTime,
+      session,
+    } = await this.resolveStaticBookingPayload(
+      sessionId,
+      serviceId,
+      branchId,
+      startDateTime,
+      settings,
+      preferredRoomId,
+    );
 
     const bookingPolicies = settings?.bookingPolicies || {};
     const initialStatus = this.getInitialBookingStatus(bookingPolicies);
@@ -2422,6 +2477,90 @@ export class BookingService {
     );
     const { staffId: preferredStaffId, roomId: preferredRoomId } =
       this.extractAssignmentPreference(dto);
+    const targetResourceId =
+      preferredStaffId || preferredRoomId || booking.resourceId || booking.assetId;
+    const targetDate = newStart.toISOString().split('T')[0];
+    const availability = await this.getAvailability({
+      serviceId: booking.serviceId,
+      branchId: booking.branchId,
+      date: targetDate,
+      resourceId: targetResourceId || undefined,
+    });
+    const matchingStaticSlot = availability.find(
+      (slot) =>
+        !!slot.sessionId &&
+        new Date(slot.startTime).getTime() === newStart.getTime() &&
+        (!targetResourceId || slot.resourceId === targetResourceId),
+    );
+
+    if (matchingStaticSlot?.sessionId) {
+      const settings = await this.getBusinessSettings(booking.branchId);
+      const staticPayload = await this.resolveStaticBookingPayload(
+        matchingStaticSlot.sessionId,
+        booking.serviceId,
+        booking.branchId,
+        newStart,
+        settings,
+        preferredRoomId,
+        bookingId,
+      );
+
+      const updated = await this.prisma.booking.update({
+        where: { id: bookingId },
+        data: {
+          serviceId: staticPayload.finalServiceId,
+          startTime: staticPayload.sessionStartTime,
+          endTime: staticPayload.sessionEndTime,
+          resourceId: staticPayload.sessionResourceId,
+          assetId: staticPayload.assignedAssetId,
+          sessionId: staticPayload.session.id,
+        },
+        include: {
+          service: true,
+          branch: true,
+          resource: true,
+          asset: true,
+          session: true,
+          addons: {
+            include: { addon: true },
+          },
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              mobile: true,
+            },
+          },
+        },
+      });
+
+      return this.enrichBookingResponse(updated);
+    }
+
+    if (targetResourceId) {
+      const targetResource = await this.prisma.resource.findUnique({
+        where: { id: targetResourceId },
+        select: {
+          id: true,
+          bookingMode: true,
+          pendingBookingMode: true,
+          bookingModeEffectiveDate: true,
+        },
+      });
+
+      if (
+        targetResource &&
+        this.getEffectiveBookingModeAtDate(targetResource as any, newStart) ===
+          'STATIC'
+      ) {
+        throw new BadRequestException(
+          'No available session for the requested time slot',
+        );
+      }
+    }
+
     const bookingModel = await this.getServiceBookingModel(
       booking.serviceId,
       booking.branchId,
@@ -2471,6 +2610,7 @@ export class BookingService {
         endTime: newEnd,
         resourceId: newResourceId,
         assetId: newAssetId,
+        sessionId: null,
       },
       include: {
         service: true,

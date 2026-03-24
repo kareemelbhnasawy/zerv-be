@@ -19,7 +19,8 @@ export class GetAvailabilityDto {
 
   @ApiProperty({
     example: 'resource-uuid',
-    description: 'Specific resource ID (optional - returns all if not provided)',
+    description:
+      'Specific resource ID (optional - returns all if not provided)',
     required: false,
   })
   @IsOptional()
