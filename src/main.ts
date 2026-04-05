@@ -16,21 +16,24 @@ async function bootstrap() {
   );
   const prismaService = app.get(PrismaService);
   await prismaService.enableShutdownHooks(app);
-  const config = new DocumentBuilder()
-    .setTitle('Bookly API')
-    .setDescription('API documentation for the Bookly platform')
-    .setVersion('1.0')
-    .addBearerAuth(
-      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
-      'jwt',
-    )
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
+  const port = Number(process.env.PORT || 5000);
 
-  const port = process.env.PORT || 5000;
-  SwaggerModule.setup('api', app, document);
+  if (process.env.NODE_ENV !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('Bookly API')
+      .setDescription('API documentation for the Bookly platform')
+      .setVersion('1.0')
+      .addBearerAuth(
+        { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        'jwt',
+      )
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api', app, document);
+    console.log(`Swagger Docs available at: http://localhost:${port}/api`);
+  }
+
   await app.listen(port);
   console.log(`Application is running on: http://localhost:${port}`);
-  console.log(`Swagger Docs available at: http://localhost:${port}/api`);
 }
 bootstrap();
