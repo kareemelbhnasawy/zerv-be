@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: bookly
+    env: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npx prisma migrate deploy && npm run start:prod
+    envVars:
+      - key: NODE_ENV
+        value: production

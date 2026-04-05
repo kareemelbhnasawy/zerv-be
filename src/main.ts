@@ -8,7 +8,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { AllExceptionsFilter } from './exception-filters/all-exception.filter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { cors: true });
+  const app = await NestFactory.create(AppModule, { cors: true, bufferLogs: false });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(
     new PrismaClientExceptionFilter(),
